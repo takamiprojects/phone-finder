@@ -54,4 +54,10 @@ const voteSchema = z.object({
   reason: z.enum(REASONS).optional()
 }).refine(d => d.reason === undefined || d.vote === -1, { message: 'السبب لعدم التأييد فقط', path: ['reason'] });
 
-module.exports = { phoneSchema, submissionSchema, reviewSchema, voteSchema };
+const accountSchema = z.object({
+  username: z.string().trim().min(3).max(24).regex(/^[A-Za-z0-9_]+$/, 'اسم المستخدم من 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _').transform(s => s.toLowerCase()),
+  password: z.string().min(8, 'كلمة المرور 8 أحرف على الأقل').max(64, 'كلمة المرور 64 حرفاً كحد أقصى')
+    .refine(s => Buffer.byteLength(s, 'utf8') <= 72, 'كلمة المرور طويلة جداً')
+});
+
+module.exports = { phoneSchema, submissionSchema, reviewSchema, voteSchema, accountSchema };

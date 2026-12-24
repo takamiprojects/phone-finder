@@ -75,6 +75,7 @@ axios.post('http://localhost:4000/api/submissions', phone)
 cd server
 npm test                                  # 11 اختباراً للخوارزمية والتحقق (بلا قاعدة بيانات)
 API_URL=http://localhost:4000 TEST_ADMIN_USER=... TEST_ADMIN_PASS=... npm test   # + اختبار تكاملي كامل
+TEST_ACCOUNT_FLOW=1 API_URL=http://localhost:4000 npm test                     # اختبار الحسابات (ينشئ مستخدماً تجريبياً ثم يحذفه)
 ```
 الاختبار التكاملي يضيف ثم يحذف هاتفين تجريبيين من القاعدة المتصلة.
 
@@ -112,6 +113,7 @@ API_URL=http://localhost:4000 TEST_ADMIN_USER=... TEST_ADMIN_PASS=... npm test  
 - **فلاتر:** نظام التشغيل (آيفون/أندرويد) والشركة. تعمل في الواجهة وفي `GET /api/recommend?os=ios&brands=Samsung,Google`.
 - **روابط الشراء:** من نموذج التعديل في الأدمن (حتى 5 لكل هاتف). الرابط التسويقي يُوسم للزائر ويحمل `rel="sponsored"`.
 - **سجل الأدمن:** تبويب "السجل" يعرض من قبل أو رفض أو عدّل أو حذف أو استورد ماذا ومتى.
+- **حسابات الزوار:** تسجيل ودخول باسم مستخدم وكلمة مرور (بلا بريد إلكتروني)، مع حفظ الهواتف المفضلة في قاعدة البيانات. لا توجد حالياً استعادة لكلمة المرور، والتصويت لا يزال مرتبطاً بالجهاز.
 - **صفحتا "كيف نحسب؟" و"الخصوصية والإفصاح":** نصوص أولية راجعها قانونياً قبل النشر.
 
 ## النشر بـ Docker
@@ -142,6 +144,8 @@ await axios.post('http://localhost:4000/api/admin/phones/import',
 ## نقاط الـ API
 
 عامة:
+- `POST /api/account/register` إنشاء حساب، و`POST /api/account/login` تسجيل الدخول `{username, password}` (اسم مستخدم من 3 إلى 24 حرفاً، وكلمة مرور 8 أحرف على الأقل).
+- مع `Authorization: Bearer <token>`: `GET /api/account/favorites`، و`PUT /api/account/favorites/:phoneId`، و`DELETE /api/account/favorites/:phoneId`.
 - `GET /api/criteria` معايير التوصية، و`GET /api/brands` الشركات المتاحة
 - `GET /api/recommend` التوصية (انظر أعلاه)
 - `GET /api/phones` و`GET /api/phones/:id` الهواتف المقبولة (مع المصادر والتعليقات)

@@ -1,10 +1,16 @@
+let AUTH_TOKEN = ''; try { AUTH_TOKEN = localStorage.getItem('pf_token') || ''; } catch (e) { /* ignore */ }
 const api = axios.create({ baseURL: `${window.API_URL}/api`, timeout: 10000 });
 // معرّف عشوائي للجهاز يُحفظ في المتصفح (لتصويت واحد لكل جهاز). السيرفر لا يخزّن إلا بصمة مشفّرة منه.
 const DEVICE = (() => {
   const make = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
   try { let t = localStorage.getItem('pf_device'); if (!/^[a-f0-9]{32}$/.test(t || '')) { t = make(); localStorage.setItem('pf_device', t); } return t; } catch (e) { return make(); }
 })();
-api.interceptors.request.use(c => { if (c.method !== 'get') c.headers['X-Device'] = DEVICE; return c; });
+api.interceptors.request.use(c => {
+  c.headers = c.headers || {};
+  if (c.method !== 'get') c.headers['X-Device'] = DEVICE;
+  if (AUTH_TOKEN) c.headers.Authorization = `Bearer ${AUTH_TOKEN}`;
+  return c;
+});
 const $ = s => document.querySelector(s);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const RATES = Object.assign({ USD: 1 }, window.CURRENCIES || {});
@@ -51,6 +57,9 @@ const S = { budget: 500, picks: [], mode: 'prio', verified: false, brands: [], o
 let BRANDS = [];
 let seq = 0, timer = null, added = null;
 const CMP = [], KNOWN = new Map();
+let AUTH_USER = '';
+let FAVORITES = new Set();
+let FAVORITE_PHONES = [];
 
 const PROFILES = {
   games: ['ألعاب', [['cpu', 5], ['display', 4], ['ram', 3], ['battery', 3], ['charge', 2]]],
@@ -154,6 +163,7 @@ function vsTop(t, r) {
   return out.length ? 'مقارنة بالأول: ' + out.join(' · ') : '';
 }
 const cmpChip = id => `<button class="chip" data-cmp="${id}" aria-pressed="${CMP.includes(id)}">قارن</button>`;
+const favoriteButton = id => `<button class="ib fav-btn" data-favorite="${esc(id)}" aria-label="${FAVORITES.has(id) ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة'}" aria-pressed="${FAVORITES.has(id)}">${FAVORITES.has(id) ? '♥' : '♡'}</button>`;
 const small = (r, i) => { const p = r.phone;
   return `<div class="card row fade${tierCls(p)}">
   <button class="flex items-center gap-3 flex-1 min-w-0 text-start" data-open="${p.id}">
@@ -161,7 +171,7 @@ const small = (r, i) => { const p = r.phone;
     <span class="flex-1 min-w-0 block"><span class="font-medium truncate block"><bdi>${p.name}</bdi></span>
     <span class="hint block"><span class="ltr">${money(p.price)}</span> · ${S.mode === 'rate' ? approvalText(p) : p.chip}</span>${p.valueTier ? `<span class="block mt-1">${tierBadge(p)}</span>` : ''}${r.vs ? `<span class="hint block mt-1">${r.vs}</span>` : ''}</span>
     <span class="font-bold" style="color:var(--acc)">${r.match}%</span></button>
-  ${cmpChip(p.id)}${tierWm(p)}</div>`; };
+  ${cmpChip(p.id)}${favoriteButton(p.id)}${tierWm(p)}</div>`; };
 
 function prioritiesParam() {
   return (S.mode === 'rate' ? [{ k: 'approval', w: 5 }] : S.picks).map(p => `${p.k}:${p.w}`).join(',');
@@ -195,7 +205,7 @@ async function fetchResults() {
       <div class="text-center"><div class="text-3xl font-bold leading-none" style="color:var(--acc)">${t.match}%</div><div class="hint mt-1">توافق</div></div>
     </div>
     <div class="space-y-4 mt-5">${bars}</div>
-    <div class="flex gap-2 mt-6"><button data-open="${p.id}" class="btn flex-1">المواصفات والمصادر والتعليقات</button>${cmpChip(p.id)}</div>
+    <div class="flex gap-2 mt-6"><button data-open="${p.id}" class="btn flex-1">المواصفات والمصادر والتعليقات</button>${cmpChip(p.id)}${favoriteButton(p.id)}</div>
     <button class="btn btn-ghost w-full mt-2" data-upgrade="${p.id}">هل يستحق الترقية من هاتفي الحالي؟</button>
   </article>` +
   (rs.length > 1 ? `<h2 class="h2 px-1 pt-2">بدائل قريبة من أولوياتك</h2>` + rs.slice(1).map((r, i) => small(r, i + 2)).join('') : '') +
@@ -213,6 +223,109 @@ const hideSheet = () => { $('#sheet').classList.add('hidden'); document.body.sty
 const close = () => { hideSheet(); if (phoneId()) history.pushState(null, '', '/#' + encodeState()); };
 window.addEventListener('popstate', () => { const id = phoneId(); if (id) open(id, { noPush: true }); else hideSheet(); });
 const head = t => `<div class="sticky top-0 flex items-center justify-between px-4 py-3" style="background:var(--bg)"><h2 class="h2">${t}</h2><button class="ib" data-close aria-label="إغلاق">✕</button></div>`;
+function syncAccountButton() {
+  const b = $('[data-account]');
+  if (b) {
+    b.setAttribute('aria-label', AUTH_USER ? `الحساب: ${AUTH_USER}` : 'تسجيل الدخول أو إنشاء حساب');
+    b.title = AUTH_USER ? `الحساب: ${AUTH_USER}` : 'تسجيل الدخول أو إنشاء حساب';
+  }
+}
+function updateFavoriteButtons() {
+  document.querySelectorAll('[data-favorite]').forEach(b => {
+    const saved = FAVORITES.has(b.dataset.favorite);
+    b.setAttribute('aria-pressed', String(saved));
+    b.setAttribute('aria-label', saved ? 'إزالة من المفضلة' : 'إضافة إلى المفضلة');
+    b.textContent = saved ? '♥' : '♡';
+  });
+}
+function clearAccount() {
+  AUTH_TOKEN = '';
+  AUTH_USER = '';
+  FAVORITES.clear();
+  FAVORITE_PHONES = [];
+  try { localStorage.removeItem('pf_token'); } catch (e) { /* ignore */ }
+  syncAccountButton();
+  updateFavoriteButtons();
+}
+async function loadAccount() {
+  if (!AUTH_TOKEN) { syncAccountButton(); return; }
+  try {
+    const { data } = await api.get('/account/favorites');
+    AUTH_USER = data.username;
+    FAVORITE_PHONES = data.favorites.map(norm);
+    FAVORITES = new Set(FAVORITE_PHONES.map(p => p.id));
+    FAVORITE_PHONES.forEach(p => KNOWN.set(p.id, p));
+    syncAccountButton();
+    updateFavoriteButtons();
+  } catch (e) {
+    if (e.response && e.response.status === 401) { clearAccount(); return; }
+    throw e;
+  }
+}
+function accountSheet(mode = 'login', notice = '') {
+  if (AUTH_USER) {
+    sheet(head('حسابي') + `<div class="px-4 pb-8 space-y-4">
+      <p>أهلاً <bdi>${esc(AUTH_USER)}</bdi></p>
+      <button class="btn btn-ghost w-full" data-favorites-open>هواتفي المفضلة (${FAVORITES.size})</button>
+      <button class="btn btn-ghost w-full" data-logout>تسجيل الخروج</button>
+    </div>`);
+    return;
+  }
+  const registering = mode === 'register';
+  sheet(head(registering ? 'إنشاء حساب' : 'تسجيل الدخول') + `<form id="accountForm" data-mode="${registering ? 'register' : 'login'}" class="px-4 pb-8 space-y-4">
+    ${notice ? `<p class="tag warn">${esc(notice)}</p>` : ''}
+    <div><label class="lb" for="accountUsername">اسم المستخدم</label><input id="accountUsername" class="field" type="text" dir="ltr" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required></div>
+    <div><label class="lb" for="accountPassword">كلمة المرور</label><input id="accountPassword" class="field" type="password" dir="ltr" autocomplete="${registering ? 'new-password' : 'current-password'}" minlength="8" maxlength="64" required></div>
+    ${registering ? '<p class="hint">اسم المستخدم: 3 إلى 24 حرفاً إنجليزياً أو رقماً أو _. كلمة المرور 8 أحرف على الأقل. لا تتوفر استعادة كلمة المرور.</p>' : ''}
+    <p id="accountError" class="hint" role="alert" style="color:var(--bad);white-space:pre-line"></p>
+    <button class="btn w-full" type="submit">${registering ? 'إنشاء الحساب' : 'دخول'}</button>
+    <button class="btn btn-ghost w-full" type="button" data-auth-mode="${registering ? 'login' : 'register'}">${registering ? 'لديك حساب؟ سجّل الدخول' : 'مستخدم جديد؟ أنشئ حساباً'}</button>
+  </form>`);
+}
+function favoriteRow(p) {
+  return `<div class="card row">
+    <button class="flex items-center gap-3 flex-1 min-w-0 text-start" data-open="${p.id}">
+      ${tile(p)}<span class="flex-1 min-w-0"><span class="font-medium block truncate"><bdi>${p.name}</bdi></span>
+      <span class="hint block"><span class="ltr">${money(p.price)}</span> · ${p.chip}</span></span>
+    </button>${favoriteButton(p.id)}
+  </div>`;
+}
+function renderFavorites() {
+  const list = $('#favoriteList');
+  if (list) list.innerHTML = FAVORITE_PHONES.length
+    ? FAVORITE_PHONES.map(favoriteRow).join('')
+    : '<p class="hint text-center p-6">لم تحفظ هواتف بعد. استخدم رمز القلب بجانب أي هاتف لإضافته.</p>';
+}
+function showFavorites() {
+  if (!AUTH_USER) return accountSheet('login', 'سجّل الدخول أولاً لعرض مفضلتك.');
+  sheet(head('هواتفي المفضلة') + '<div id="favoriteList" class="px-4 pb-8 space-y-3"></div>');
+  renderFavorites();
+}
+async function toggleFavorite(id) {
+  if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول أولاً لحفظ الهواتف في مفضلتك.');
+  const saved = FAVORITES.has(id);
+  try {
+    if (saved) {
+      await api.delete(`/account/favorites/${encodeURIComponent(id)}`);
+      FAVORITES.delete(id);
+      FAVORITE_PHONES = FAVORITE_PHONES.filter(p => p.id !== id);
+    } else {
+      await api.put(`/account/favorites/${encodeURIComponent(id)}`);
+      FAVORITES.add(id);
+      const p = KNOWN.get(id);
+      if (p) FAVORITE_PHONES.unshift(p);
+      else await loadAccount();
+    }
+    updateFavoriteButtons();
+    renderFavorites();
+  } catch (e) {
+    if (e.response && e.response.status === 401) {
+      clearAccount();
+      return accountSheet('login', 'انتهت جلسة الدخول. سجّل الدخول مجدداً.');
+    }
+    toast(errMsg(e));
+  }
+}
 const buyHtml = links => {
   const l = (links || []).filter(b => /^https?:\/\//.test(b.url)); if (!l.length) return '';
   return `<section class="card p-4 space-y-2"><h3 class="h2">أين تشتريه</h3>${l.map(b => `<a class="btn btn-ghost w-full justify-between" href="${esc(b.url)}" target="_blank" rel="${b.affiliate ? 'sponsored ' : ''}nofollow noopener noreferrer"><span>${esc(b.store)}</span>${b.affiliate ? '<span class="tag warn">رابط تسويقي</span>' : ''}</a>`).join('')}
@@ -235,6 +348,7 @@ async function open(id, opt = {}) {
     <div class="card p-4${tierCls(p)}" style="--pad:1rem">${tierRibbon(p)}<div class="flex items-center gap-3">${tile(p)}
       <div class="flex-1"><div class="text-2xl font-bold"><span class="ltr">${money(p.price)}</span> <span class="hint font-normal">${p.priceAsOf ? 'بتاريخ ' + esc(p.priceAsOf) : 'سعر تقريبي غير موثّق'}</span></div>
       <div>${approvalText(p)}</div></div></div>${tierWm(p)}</div>
+    <div class="flex justify-end">${favoriteButton(p.id)}</div>
     ${voteBox()}
     <dl class="card px-4">
       ${row('الشركة', p.brand)}${row('سنة الإصدار', p.year)}${row('المعالج', `<bdi>${p.chip}</bdi>`)}
@@ -373,7 +487,12 @@ function openCmp() {
 function themeLabel() { const b = document.querySelector('[data-theme-toggle]'); if (b) b.textContent = document.documentElement.dataset.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'; }
 document.addEventListener('click', e => {
   const g = s => e.target.closest(s); let x;
-  if (g('[data-theme-toggle]')) {
+  if (g('[data-account]')) accountSheet();
+  else if (g('[data-favorites-open]')) showFavorites();
+  else if ((x = g('[data-auth-mode]'))) accountSheet(x.dataset.authMode);
+  else if (g('[data-logout]')) { clearAccount(); hideSheet(); results(); toast('تم تسجيل الخروج'); }
+  else if ((x = g('[data-favorite]'))) toggleFavorite(x.dataset.favorite);
+  else if (g('[data-theme-toggle]')) {
     const t = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
     document.documentElement.dataset.theme = t;
     try { localStorage.setItem('pf_theme', t); } catch (er) { /* ignore */ }
@@ -385,6 +504,34 @@ document.addEventListener('click', e => {
   else if ((x = g('[data-brand]'))) { const b = x.dataset.brand; S.brands = S.brands.includes(b) ? S.brands.filter(y => y !== b) : [...S.brands, b]; syncControls(); results(); }
   else if (g('[data-share]')) share();
   else if ((x = g('[data-profile]'))) { S.picks = PROFILES[x.dataset.profile][1].map(([k, w]) => ({ k, w })); S.mode = 'prio'; syncControls(); picks(); results(); }
+});
+document.addEventListener('submit', async e => {
+  const form = e.target;
+  if (!form.matches('#accountForm')) return;
+  e.preventDefault();
+  const button = form.querySelector('button[type="submit"]');
+  const error = $('#accountError');
+  button.disabled = true;
+  error.textContent = '';
+  try {
+    const { data } = await api.post(`/account/${form.dataset.mode}`, {
+      username: $('#accountUsername').value,
+      password: $('#accountPassword').value
+    });
+    AUTH_TOKEN = data.token;
+    AUTH_USER = data.username;
+    let warning = '';
+    try { localStorage.setItem('pf_token', AUTH_TOKEN); } catch (storageError) { warning = 'لن تبقى جلسة الدخول بعد إغلاق الصفحة.'; }
+    try { await loadAccount(); }
+    catch (loadError) { syncAccountButton(); warning = 'تم تسجيل الدخول، لكن تعذر تحميل المفضلة.'; }
+    hideSheet();
+    results();
+    toast(warning || (form.dataset.mode === 'register' ? 'تم إنشاء الحساب وتسجيل الدخول' : 'تم تسجيل الدخول'));
+  } catch (requestError) {
+    error.textContent = errMsg(requestError);
+  } finally {
+    if (button.isConnected) button.disabled = false;
+  }
 });
 
 /* هل يستحق الترقية؟ يختار الزائر هاتفه الحالي ونقارنه بالهاتف المعروض */
@@ -446,7 +593,7 @@ const browseRow = p => {
     <span class="hint block">${p.ram}GB رام · ${st} · ${p.battery.toLocaleString('en-US')}mAh · ${p.charging}W</span>
     ${p.valueTier ? `<span class="block mt-1">${tierBadge(p)}</span>` : ''}</span>
     <span class="text-center shrink-0"><span class="font-bold block" style="color:var(--acc)">${main[0]}</span><span class="hint text-[12px]">${main[1]}</span></span></button>
-  ${cmpChip(p.id)}</div>`;
+  ${cmpChip(p.id)}${favoriteButton(p.id)}</div>`;
 };
 
 async function fetchBrowse(more = false) {
@@ -542,6 +689,7 @@ const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<
   try { BRANDS = (await api.get('/brands')).data; } catch (e) { /* بدون فلتر الشركات */ }
   S.brands = S.brands.filter(b => BRANDS.includes(b));
   if (Object.keys(RATES).length > 1) { $('#cur').innerHTML = Object.keys(RATES).map(c => `<option>${c}</option>`).join(''); $('#cur').classList.remove('hidden'); }
+  try { await loadAccount(); } catch (e) { toast(`تعذّر تحميل الحساب: ${errMsg(e)}`); }
   syncControls(); chips(); picks(); results();
   const pid = phoneId(); if (pid) open(pid, { noPush: true });
 })();

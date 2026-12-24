@@ -25,6 +25,7 @@ app.use('/api', apiLimiter);
 
 app.get('/api/health', (req, res) => res.json({ ok: true }));
 app.use('/api/admin', require('./routes/admin'));
+app.use('/api/account', require('./routes/account'));
 app.use('/api', require('./routes/public'));
 
 app.use((req, res) => res.status(404).json({ error: 'المسار غير موجود' }));

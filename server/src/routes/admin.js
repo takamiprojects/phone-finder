@@ -27,7 +27,7 @@ router.post('/login', loginLimiter, ah(async (req, res) => {
   const a = await Admin.findOne({ username: username.trim().toLowerCase() });
   const ok = await bcrypt.compare(password, a ? a.passwordHash : DUMMY);
   if (!a || !ok) return res.status(401).json({ error: 'بيانات الدخول غير صحيحة' });
-  const token = jwt.sign({ sub: String(a._id), u: a.username }, process.env.JWT_SECRET,
+  const token = jwt.sign({ sub: String(a._id), u: a.username, role: 'admin' }, process.env.JWT_SECRET,
     { algorithm: 'HS256', expiresIn: process.env.JWT_EXPIRES_IN || '8h' });
   res.json({ token });
 }));

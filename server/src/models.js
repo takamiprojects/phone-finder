@@ -58,6 +58,17 @@ const adminSchema = new Schema({
   passwordHash: { type: String, required: true }
 }, { timestamps: true });
 
+const userSchema = new Schema({
+  username: { type: String, required: true, unique: true, lowercase: true, trim: true },
+  passwordHash: { type: String, required: true }
+}, { timestamps: true });
+
+const favoriteSchema = new Schema({
+  user: { type: Schema.Types.ObjectId, ref: 'User', required: true },
+  phone: { type: Schema.Types.ObjectId, ref: 'Phone', required: true }
+}, { timestamps: true });
+favoriteSchema.index({ user: 1, phone: 1 }, { unique: true });
+
 const auditSchema = new Schema({
   admin: { type: String, required: true },
   action: { type: String, required: true },
@@ -70,5 +81,7 @@ module.exports = {
   Phone: mongoose.model('Phone', phoneSchema),
   Review: mongoose.model('Review', reviewSchema),
   Vote: mongoose.model('Vote', voteSchema),
+  Favorite: mongoose.model('Favorite', favoriteSchema),
+  User: mongoose.model('User', userSchema),
   Admin: mongoose.model('Admin', adminSchema)
 };
