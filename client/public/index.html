@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#ffffff">
+<title>هاتفك على مقاسك · اختر الهاتف الأنسب لميزانيتك</title>
+<!--SEO-->
+<script src="/theme.js"></script>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans+Arabic:wght@400;500;700&display=swap" rel="stylesheet">
+<link href="/styles.css" rel="stylesheet">
+</head>
+<body>
+<header class="topbar">
+  <div class="wrap !py-3 flex items-center justify-between">
+    <div class="font-bold text-lg">هاتفك على مقاسك</div>
+    <div class="flex gap-2">
+      <button class="btn btn-ghost btn-sm" data-theme-toggle aria-label="تبديل الوضع الداكن">الوضع الداكن</button>
+      <button class="btn btn-ghost btn-sm" data-suggest>اقترح هاتفاً</button>
+    </div>
+  </div>
+</header>
+
+<main class="wrap">
+  <!--SEO_BODY-->
+  <div class="mb-5">
+    <h1 class="text-3xl font-bold leading-tight">اعثر على الهاتف الأنسب لك</h1>
+    <p class="mute mt-2">اكتب ميزانيتك ورتّب ما يهمّك، ونعرض لك الأنسب لا الأغلى.</p>
+  </div>
+
+  <div class="seg mb-5 max-w-md" role="group" aria-label="طريقة الاختيار">
+    <button data-mode="prio" aria-pressed="true">حسب أولوياتي</button>
+    <button data-mode="rate" aria-pressed="false">الأكثر تأييداً</button>
+    <button data-mode="browse" aria-pressed="false">تصفّح الهواتف</button>
+  </div>
+
+  <div class="grid gap-5 lg:grid-cols-[380px_1fr] items-start">
+    <aside class="space-y-5 lg:sticky lg:top-20">
+      <section id="budgetCard" class="card p-5">
+        <div class="flex items-center justify-between gap-3">
+          <label for="budget" class="h2 block">الميزانية</label>
+          <select id="cur" class="chip hidden" aria-label="العملة"></select>
+        </div>
+        <p class="hint mb-3" id="curHint">بالدولار الأمريكي</p>
+        <div class="relative">
+          <span id="curSym" class="absolute top-1/2 -translate-y-1/2 mute font-bold" style="inset-inline-start:14px">$</span>
+          <input id="budget" class="field text-xl font-bold" style="padding-inline-start:34px" type="number" inputmode="numeric" min="0" step="1" value="500" dir="ltr">
+        </div>
+        <div id="chips" class="flex flex-wrap gap-2 mt-3"></div>
+        <label class="flex items-start gap-3 mt-4 cursor-pointer">
+          <input id="verified" type="checkbox" class="mt-1.5" style="width:18px;height:18px;accent-color:var(--acc)">
+          <span><span class="font-medium">الهواتف الموثّقة فقط</span><span class="hint block">نستبعد أي هاتف لا مصدر موثّق لبيانات أولوياتك.</span></span>
+        </label>
+        <details class="mt-4">
+          <summary class="cursor-pointer font-medium">تصفية حسب النظام والشركة</summary>
+          <div class="seg mt-3" role="group" aria-label="نظام التشغيل">
+            <button data-os="" aria-pressed="true">الكل</button><button data-os="android" aria-pressed="false">أندرويد</button><button data-os="ios" aria-pressed="false">آيفون</button>
+          </div>
+          <div id="brands" class="flex flex-wrap gap-2 mt-3"></div>
+        </details>
+      </section>
+
+      <section id="prio" class="card p-5">
+        <h2 class="h2">أولوياتك بالترتيب</h2>
+        <p class="hint mb-4">اختر ما يهمّك وحدّد أهمية كل أولوية من 1 إلى 5.</p>
+        <p class="hint mb-2">ملفات جاهزة</p>
+        <div id="profiles" class="flex flex-wrap gap-2 mb-4"></div>
+        <div id="stack" class="space-y-2"></div>
+        <div id="availWrap" class="mt-4">
+          <p class="hint mb-2">أضف أولوية</p>
+          <div id="avail" class="flex flex-wrap gap-2"></div>
+        </div>
+      </section>
+
+      <section id="browse" class="card p-5 space-y-4" style="display:none">
+        <div>
+          <label for="q" class="h2 block mb-2">ابحث عن هاتف</label>
+          <input id="q" type="search" class="field" placeholder="اسم الهاتف أو الشركة، مثل: Galaxy S25" autocomplete="off">
+        </div>
+        <div>
+          <p class="hint mb-2">الشركة (اختر واحدة أو أكثر)</p>
+          <div id="bBrands" class="flex flex-wrap gap-2"></div>
+        </div>
+        <div class="seg" role="group" aria-label="نظام التشغيل">
+          <button data-os="" aria-pressed="true">الكل</button><button data-os="android" aria-pressed="false">أندرويد</button><button data-os="ios" aria-pressed="false">آيفون</button>
+        </div>
+        <div><label class="lb" for="sort">الترتيب</label><select id="sort" class="field"></select></div>
+        <details open>
+          <summary class="cursor-pointer font-medium">مواصفات محددة</summary>
+          <div id="specs" class="grid grid-cols-2 gap-3 mt-3"></div>
+        </details>
+        <button class="btn btn-ghost btn-sm" data-browse-reset>مسح كل الفلاتر</button>
+      </section>
+    </aside>
+
+    <section id="results" class="space-y-3" aria-live="polite"></section>
+  </div>
+
+  <p class="hint text-center mt-10 leading-7"><a href="/about" class="underline">كيف نحسب؟ ومن نحن</a> · <a href="/privacy" class="underline">الخصوصية والإفصاح</a><br>الأسعار تقريبية وتختلف حسب البلد. تقييم الكاميرا والشاشة وأداء المعالج والتقييم الأولي تقديرات للمقارنة فقط.</p>
+</main>
+
+<div id="cmpbar" class="card cmpbar hidden"></div>
+<div id="toast" class="toast hidden" role="status"></div>
+
+<div id="sheet" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-label="تفاصيل">
+  <div class="absolute inset-0" style="background:rgba(11,18,32,.5)" data-close></div>
+  <div id="sb" class="panel up"></div>
+</div>
+
+<script src="/config.js"></script>
+<script src="/vendor/axios.min.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>

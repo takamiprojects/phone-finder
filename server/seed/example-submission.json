@@ -1,0 +1,15 @@
+{
+  "brand": "Samsung", "name": "Galaxy S26 Ultra", "year": 2026,
+  "price": 1299, "priceAsOf": "2026-03-06",
+  "chip": "Snapdragon 8 Elite Gen 5 for Galaxy", "ram": 12, "storage": 256,
+  "battery": 5000, "charging": 60, "weight": 214, "updateYears": 7,
+  "screen": "6.9 بوصة · Dynamic AMOLED 2X · 120Hz",
+  "cameras": "200MP + 50MP عريضة + 10MP (3x) + 50MP (5x)",
+  "cpuScore": 94, "cameraScore": 71, "displayScore": 98,
+  "evidence": [
+    { "field": "price", "label": "سعر الإطلاق، مراجعة GSMArena", "url": "https://m.gsmarena.com/samsung_galaxy_s26_ultra-review-2939p6.php", "asOf": "2026-03-06" },
+    { "field": "cpu", "label": "Geekbench 6 متعدد النوى 11259 (اختبار PhoneArena) ÷ 12000", "url": "https://www.phonearena.com/news/best-Android-phones_id102312", "asOf": "2026-12-15" },
+    { "field": "camera", "label": "DXOMARK 157، (157−100)÷80", "url": "https://www.dxomark.com/smartphones/Samsung/Galaxy-S26-Ultra", "asOf": "2026-03-17" },
+    { "field": "specs", "label": "الوزن 214g والشحن 60W والبطارية 5000mAh، GSMArena وTechRadar", "url": "https://www.techradar.com/phones/samsung-galaxy-phones/samsung-galaxy-s26-ultra-review", "asOf": "2026-03-06" }
+  ]
+}

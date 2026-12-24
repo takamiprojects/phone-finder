@@ -1,0 +1,13 @@
+{
+  "name": "phone-finder-admin",
+  "version": "1.0.0",
+  "private": true,
+  "engines": { "node": ">=18.11" },
+  "scripts": {
+    "build:css": "tailwindcss -i ./src/input.css -o ./public/styles.css --minify",
+    "start": "npm run build:css && node server.js",
+    "dev": "npm run build:css && node --watch server.js"
+  },
+  "dependencies": { "axios": "^1.7.2", "dotenv": "^16.4.5", "express": "^4.19.2", "helmet": "^7.1.0" },
+  "devDependencies": { "tailwindcss": "^3.4.10" }
+}

@@ -1,0 +1,48 @@
+# التشغيل: انسخ .env.example إلى .env واملأه، ثم:  docker compose up -d --build
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes: [mongo-data:/data/db]
+    # لا نفتح منفذ القاعدة للخارج عمداً
+
+  server:
+    build: ../server
+    restart: unless-stopped
+    depends_on: [mongo]
+    environment:
+      PORT: 4000
+      MONGODB_URI: mongodb://mongo:27017/phone_finder
+      JWT_SECRET: ${JWT_SECRET:?اضبط JWT_SECRET في .env}
+      CLIENT_ORIGIN: ${CLIENT_ORIGIN}
+      ADMIN_ORIGIN: ${ADMIN_ORIGIN}
+      TRUST_PROXY: 1
+
+  client:
+    build: ../client
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      PORT: 3000
+      API_URL: ${PUBLIC_API_URL}
+      API_INTERNAL_URL: http://server:4000
+      SITE_URL: ${CLIENT_ORIGIN}
+      CURRENCIES: ${CURRENCIES:-}
+
+  admin:
+    build: ../admin
+    restart: unless-stopped
+    depends_on: [server]
+    environment:
+      PORT: 3001
+      API_URL: ${PUBLIC_API_URL}
+
+  nginx:
+    image: nginx:alpine
+    restart: unless-stopped
+    depends_on: [client, admin, server]
+    ports: ["80:80"]   # للـ HTTPS أضف 443 وشهاداتك (انظر nginx.conf)
+    volumes: [./nginx.conf:/etc/nginx/conf.d/default.conf:ro]
+
+volumes:
+  mongo-data:
