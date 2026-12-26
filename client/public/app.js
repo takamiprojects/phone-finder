@@ -17,8 +17,17 @@ const RATES = Object.assign({ USD: 1 }, window.CURRENCIES || {});
 const money = n => { const r = RATES[S.cur] || 1; return S.cur === 'USD' ? '$' + Number(n).toLocaleString('en-US') : Math.round(n * r).toLocaleString('en-US') + ' ' + S.cur; };
 const HOME_TITLE = document.title;
 const phoneId = () => (location.pathname.match(/^\/phone\/([a-f0-9]{24})$/i) || [])[1];
-let TIER_LIST = [];   // تأتي من /api/tiers: المفتاح والاسم والفئة وسقف السعر بالدولار
-let TIERS = {};
+const DEFAULT_TIERS = [
+  { key: 'bronze', name: 'برونزي', label: 'اقتصادية', max: 150 },
+  { key: 'silver', name: 'فضي', label: 'فوق الاقتصادية', max: 250 },
+  { key: 'platinum', name: 'بلاتيني', label: 'متوسطة', max: 400 },
+  { key: 'emerald', name: 'زمردي', label: 'متوسطة عليا', max: 600 },
+  { key: 'diamond', name: 'ألماسي', label: 'فوق المتوسطة', max: 800 },
+  { key: 'ruby', name: 'ياقوتي', label: 'شبه رائدة', max: 1100 },
+  { key: 'gold', name: 'ذهبي', label: 'رائدة', max: null }
+];
+let TIER_LIST = DEFAULT_TIERS;   // تُحدّث من /api/tiers عند توفره
+let TIERS = Object.fromEntries(DEFAULT_TIERS.map(t => [t.key, t.name]));
 const tierRanges = () => TIER_LIST.map(t => `${t.name} ${t.max ? 'حتى ' + t.max : 'للرائدة فوق ذلك'}`).join('، ');
 const own = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
 const hasTier = p => own(TIERS, p.valueTier);
@@ -681,7 +690,8 @@ document.addEventListener('click', e => {
 const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<div class="card skel" style="height:72px"></div>'.repeat(3);
 (async function init() {
   chips(); profiles(); themeLabel(); $('#results').innerHTML = skeleton();
-  try { TIER_LIST = (await api.get('/tiers')).data; TIERS = Object.fromEntries(TIER_LIST.map(t => [t.key, t.name])); } catch (e) { /* بلا إطارات */ }
+  try { TIER_LIST = (await api.get('/tiers')).data; TIERS = Object.fromEntries(TIER_LIST.map(t => [t.key, t.name])); }
+  catch (e) { console.warn('تعذّر تحميل تعريفات فئات القيمة؛ استخدام التعريفات المضمنة.', e); }
   try { CRIT = (await api.get('/criteria')).data; } catch (e) { /* نستخدم القائمة الاحتياطية */ }
   let saved = ''; try { saved = localStorage.getItem('pf_state') || ''; } catch (e) { /* ignore */ }
   const fromLink = location.hash.length > 1;
