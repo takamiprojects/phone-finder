@@ -16,7 +16,7 @@ app.use(helmet());
 app.use(cors({
   origin: [CLIENT_ORIGIN, ADMIN_ORIGIN].filter(Boolean), // يقيّد المتصفحات فقط، أما سكربتات Node/Axios فلا يقيّدها CORS
   methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Device']
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Device', 'X-Analytics-Consent']
 }));
 // الاستيراد الجماعي يحتاج حجماً أكبر: يُشترط تسجيل الدخول قبل قراءة الجسم
 app.use('/api/admin/phones/import', require('./auth').requireAdmin, express.json({ limit: '600kb' }));

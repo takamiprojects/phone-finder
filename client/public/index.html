@@ -99,10 +99,14 @@
     <section id="results" class="space-y-3" aria-live="polite"></section>
   </div>
 
-  <p class="hint text-center mt-10 leading-7"><a href="/about" class="underline">كيف نحسب؟ ومن نحن</a> · <a href="/privacy" class="underline">الخصوصية والإفصاح</a><br>الأسعار تقريبية وتختلف حسب البلد. تقييم الكاميرا والشاشة وأداء المعالج والتقييم الأولي تقديرات للمقارنة فقط.</p>
+  <p class="hint text-center mt-10 leading-7"><a href="/about" class="underline">كيف نحسب؟ ومن نحن</a> · <a href="/privacy" class="underline">الخصوصية والإفصاح</a> · <button class="underline" data-analytics-settings>إعدادات الإحصاءات</button><br>الأسعار تقريبية وتختلف حسب البلد. تقييم الكاميرا والشاشة وأداء المعالج والتقييم الأولي تقديرات للمقارنة فقط.</p>
 </main>
 
 <div id="cmpbar" class="card cmpbar hidden"></div>
+<section id="analyticsConsent" class="analytics-consent card hidden" role="dialog" aria-label="اختيار الإحصاءات">
+  <div class="analytics-copy"><b>إحصاءات اختيارية</b><p class="hint">ساعدنا على تحسين الترشيحات: نجمع أعداداً مجمّعة للبحث ومشاهدة الهواتف والأولويات ونطاقات الميزانية والفلاتر والمقارنات. لا نرسل نص البحث إلى نظام الإحصاءات ولا نربطها بحسابك أو جهازك، وتحذف بعد 365 يوماً. <a href="/privacy" class="underline">التفاصيل</a></p></div>
+  <div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-analytics-deny>رفض</button><button class="btn btn-sm" data-analytics-allow>موافقة</button></div>
+</section>
 <div id="toast" class="toast hidden" role="status"></div>
 
 <div id="sheet" class="fixed inset-0 z-50 hidden" role="dialog" aria-modal="true" aria-label="تفاصيل">

@@ -1,5 +1,6 @@
 let AUTH_TOKEN = ''; try { AUTH_TOKEN = localStorage.getItem('pf_token') || ''; } catch (e) { /* ignore */ }
 const api = axios.create({ baseURL: `${window.API_URL}/api`, timeout: 10000 });
+const hasAnalyticsConsent = () => { try { return localStorage.getItem('pf_analytics') === 'yes'; } catch (e) { return false; } };
 // معرّف عشوائي للجهاز يُحفظ في المتصفح (لتصويت واحد لكل جهاز). السيرفر لا يخزّن إلا بصمة مشفّرة منه.
 const DEVICE = (() => {
   const make = () => [...crypto.getRandomValues(new Uint8Array(16))].map(b => b.toString(16).padStart(2, '0')).join('');
@@ -7,8 +8,10 @@ const DEVICE = (() => {
 })();
 api.interceptors.request.use(c => {
   c.headers = c.headers || {};
-  if (c.method !== 'get') c.headers['X-Device'] = DEVICE;
-  if (AUTH_TOKEN) c.headers.Authorization = `Bearer ${AUTH_TOKEN}`;
+  const analyticsRequest = String(c.url || '').startsWith('/analytics/');
+  if (c.method !== 'get' && !analyticsRequest) c.headers['X-Device'] = DEVICE;
+  if (hasAnalyticsConsent()) c.headers['X-Analytics-Consent'] = '1';
+  if (AUTH_TOKEN && !analyticsRequest) c.headers.Authorization = `Bearer ${AUTH_TOKEN}`;
   return c;
 });
 const $ = s => document.querySelector(s);
@@ -69,6 +72,7 @@ const CMP = [], KNOWN = new Map();
 let AUTH_USER = '';
 let FAVORITES = new Set();
 let FAVORITE_PHONES = [];
+const ANALYTICS_SEEN = new Set();
 
 const PROFILES = {
   games: ['ألعاب', [['cpu', 5], ['display', 4], ['ram', 3], ['battery', 3], ['charge', 2]]],
@@ -80,6 +84,50 @@ const PROFILES = {
 const profiles = () => { $('#profiles').innerHTML = Object.entries(PROFILES).map(([k, [l]]) => `<button class="chip" data-profile="${k}">${l}</button>`).join(''); };
 
 function toast(msg) { const t = $('#toast'); t.textContent = msg; t.classList.remove('hidden'); clearTimeout(toast.t); toast.t = setTimeout(() => t.classList.add('hidden'), 2600); }
+
+function analyticsConsentPanel() {
+  let panel = $('#analyticsConsent');
+  if (panel) return panel;
+  panel = document.createElement('section');
+  panel.id = 'analyticsConsent';
+  panel.className = 'analytics-consent card';
+  panel.setAttribute('role', 'dialog');
+  panel.setAttribute('aria-label', 'اختيار الإحصاءات');
+  panel.innerHTML = `<div class="analytics-copy"><b>إحصاءات اختيارية</b><p class="hint">نجمع أعداداً مجمّعة لتحسين الترشيحات فقط بعد موافقتك. لا نرسل نص البحث إلى نظام الإحصاءات. <a href="/privacy" class="underline">التفاصيل</a></p></div>
+    <div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-analytics-deny>رفض</button><button class="btn btn-sm" data-analytics-allow>موافقة</button></div>`;
+  document.body.append(panel);
+  return panel;
+}
+function showAnalyticsConsent(force = false) {
+  let choice = '';
+  try { choice = localStorage.getItem('pf_analytics') || ''; } catch (e) { /* storage unavailable: keep analytics disabled */ }
+  analyticsConsentPanel().classList.toggle('hidden', !force && (choice === 'yes' || choice === 'no'));
+}
+function setAnalyticsConsent(allowed) {
+  try { localStorage.setItem('pf_analytics', allowed ? 'yes' : 'no'); }
+  catch (e) { return toast('تعذّر حفظ خيار الخصوصية في هذا المتصفح.'); }
+  showAnalyticsConsent();
+  if (allowed) results();
+}
+function trackAnalytics(type, phoneIds = [], priorities = []) {
+  if (!hasAnalyticsConsent()) return;
+  const budgetBand = S.budget < 150 ? 'under_150' : S.budget < 300 ? '150_300' : S.budget < 600 ? '300_600' : S.budget <= 1000 ? '600_1000' : 'over_1000';
+  const event = {
+    type,
+    phoneIds: [...new Set(phoneIds)].slice(0, 12),
+    ...(type === 'recommendation' ? {
+      priorities: priorities.map(({ k, w }) => ({ key: k, weight: w })),
+      budgetBand,
+      os: S.os || 'all',
+      brands: S.brands.slice(0, 20),
+      verifiedOnly: S.verified || S.mode === 'rate'
+    } : {})
+  };
+  const signature = JSON.stringify(event);
+  if (ANALYTICS_SEEN.has(signature)) return;
+  ANALYTICS_SEEN.add(signature);
+  api.post('/analytics/events', event).catch(error => console.warn('تعذّر إرسال إحصائية مجهولة:', error));
+}
 
 /* الحالة تُحفظ في الرابط (للمشاركة) وفي المتصفح (للعودة) */
 const encodeState = () => { const u = new URLSearchParams({ b: S.budget, m: S.mode }); if (S.picks.length) u.set('p', S.picks.map(p => `${p.k}:${p.w}`).join(',')); if (S.verified) u.set('v', '1'); if (S.brands.length) u.set('br', S.brands.join(',')); if (S.os) u.set('os', S.os); if (S.cur !== 'USD') u.set('c', S.cur);
@@ -198,6 +246,8 @@ async function fetchResults() {
     return void (box.innerHTML = `<div class="card p-6 text-center">${esc(errMsg(e))}<br><button class="btn btn-ghost btn-sm mt-3" data-retry>إعادة المحاولة</button></div>`);
   }
   if (id !== seq) return; // وصل رد أقدم من آخر طلب
+  const selectedPriorities = S.mode === 'rate' ? [{ k: 'approval', w: 5 }] : S.picks;
+  trackAnalytics('recommendation', data.results.map(r => r.phone.id), selectedPriorities);
   if (!data.results.length) return void (box.innerHTML = empty(S.mode === 'rate' ? 'لا توجد هواتف ضمن ميزانيتك حصلت على 5 أصوات تأييد بعد. افتح أي هاتف وصوّت، أو ارفع ميزانيتك.' : S.verified ? 'لا توجد هواتف موثّقة بهذه الأولويات ضمن ميزانيتك. جرّب إلغاء "الموثّقة فقط".' : 'لا توجد هواتف بهذه الميزانية.'));
 
   const rs = data.results.map(r => ({ ...r, phone: norm(r.phone) })); rs.forEach(r => KNOWN.set(r.phone.id, r.phone)); const t = rs[0]; rs.slice(1).forEach(r => { r.vs = vsTop(t, r); }); const p = t.phone, [ct, cc] = conf(t.confidence);
@@ -475,6 +525,7 @@ function toggleCmp(id) {
 function openCmp() {
   const ps = CMP.map(id => KNOWN.get(id)).filter(Boolean);
   if (ps.length < 2) return;
+  trackAnalytics('comparison', ps.map(p => p.id));
   const wins = ps.map(() => []);
   const rows = CMP_ROWS.map(([label, show, key]) => {
     let best = [];
@@ -496,7 +547,10 @@ function openCmp() {
 function themeLabel() { const b = document.querySelector('[data-theme-toggle]'); if (b) b.textContent = document.documentElement.dataset.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'; }
 document.addEventListener('click', e => {
   const g = s => e.target.closest(s); let x;
-  if (g('[data-account]')) accountSheet();
+  if (g('[data-analytics-allow]')) setAnalyticsConsent(true);
+  else if (g('[data-analytics-deny]')) setAnalyticsConsent(false);
+  else if (g('[data-analytics-settings]')) showAnalyticsConsent(true);
+  else if (g('[data-account]')) accountSheet();
   else if (g('[data-favorites-open]')) showFavorites();
   else if ((x = g('[data-auth-mode]'))) accountSheet(x.dataset.authMode);
   else if (g('[data-logout]')) { clearAccount(); hideSheet(); results(); toast('تم تسجيل الخروج'); }
@@ -619,6 +673,7 @@ async function fetchBrowse(more = false) {
   }
   if (id !== seq) return;
   const items = data.items.map(norm); items.forEach(p => KNOWN.set(p.id, p));
+  if (S.q.trim().length >= 2) trackAnalytics('search', items.map(p => p.id));
   BSHOWN = BSHOWN.concat(items); BTOTAL = data.total;
   if (!BTOTAL) return void (box.innerHTML = empty('لا توجد هواتف بهذه المعايير. خفّف بعض الفلاتر أو غيّر البحث.'));
   box.innerHTML = `<div class="flex items-center justify-between gap-2 flex-wrap"><h2 class="h2">${BTOTAL} هاتفاً${S.brands.length ? ` من ${esc(S.brands.join('، '))}` : ''}</h2>
@@ -689,7 +744,7 @@ document.addEventListener('click', e => {
 
 const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<div class="card skel" style="height:72px"></div>'.repeat(3);
 (async function init() {
-  chips(); profiles(); themeLabel(); $('#results').innerHTML = skeleton();
+  chips(); profiles(); themeLabel(); showAnalyticsConsent(); $('#results').innerHTML = skeleton();
   try { TIER_LIST = (await api.get('/tiers')).data; TIERS = Object.fromEntries(TIER_LIST.map(t => [t.key, t.name])); }
   catch (e) { console.warn('تعذّر تحميل تعريفات فئات القيمة؛ استخدام التعريفات المضمنة.', e); }
   try { CRIT = (await api.get('/criteria')).data; } catch (e) { /* نستخدم القائمة الاحتياطية */ }

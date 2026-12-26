@@ -1,17 +1,33 @@
 const jwt = require('jsonwebtoken');
+const { Admin, AdminSession } = require('./models');
 
-exports.requireAdmin = (req, res, next) => {
+exports.requireAdmin = async (req, res, next) => {
   const h = req.headers.authorization || '';
   const token = h.startsWith('Bearer ') ? h.slice(7) : null;
   if (!token) return res.status(401).json({ error: 'غير مصرّح' });
+  let claims;
   try {
-    req.admin = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
-    if (!req.admin.sub || !req.admin.u || (req.admin.role && req.admin.role !== 'admin')) return res.status(401).json({ error: 'غير مصرّح' });
-    next();
+    claims = jwt.verify(token, process.env.JWT_SECRET, { algorithms: ['HS256'] });
   } catch {
-    res.status(401).json({ error: 'غير مصرّح' });
+    return res.status(401).json({ error: 'غير مصرّح' });
+  }
+  if (!claims.sub || !claims.u || !claims.sid) return res.status(401).json({ error: 'غير مصرّح' });
+  try {
+    const [session, admin] = await Promise.all([
+      AdminSession.findOne({ tokenId: claims.sid, admin: claims.sub, revokedAt: null, expiresAt: { $gt: new Date() } }).lean(),
+      Admin.findById(claims.sub).select('username role').lean()
+    ]);
+    if (!session || !admin || admin.username !== claims.u) return res.status(401).json({ error: 'غير مصرّح' });
+    req.admin = { sub: String(admin._id), u: admin.username, role: admin.role || 'owner', sid: claims.sid };
+    next();
+  } catch (e) {
+    next(e);
   }
 };
+
+exports.requireOwner = (req, res, next) => req.admin.role === 'owner'
+  ? next()
+  : res.status(403).json({ error: 'هذه العملية للمشرف المالك فقط' });
 
 exports.requireUser = (req, res, next) => {
   const h = req.headers.authorization || '';

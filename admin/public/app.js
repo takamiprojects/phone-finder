@@ -14,7 +14,7 @@ const errMsg = e => {
 };
 const fmtDate = d => new Date(d).toLocaleDateString('en-GB');
 
-const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reviews', 'التعليقات'], ['audit', 'السجل']];
+const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['admins', 'المشرفون'], ['sessions', 'الجلسات']];
 const ST = { pending: ['قيد المراجعة', 'warn'], approved: ['مقبول', 'ok'], rejected: ['مرفوض', 'bad'] };
 const SCORES = ['cpuScore', 'cameraScore', 'displayScore'];
 const GROUPS = [
@@ -35,7 +35,9 @@ function parseEvidence(txt) {
     return { field, label, url: url || '', asOf };
   });
 }
-let tab = 'pending', items = [], counts = {}, q = '', staleOnly = false;
+let tab = 'pending', items = [], counts = {}, q = '', staleOnly = false, page = 1, pages = 1, pageSize = 20;
+let sort = 'newest', selected = new Set(), adminRole = sessionStorage.getItem('adminRole') || 'editor';
+let analyticsDays = 30, analyticsData = null;
 const STALE_DAYS = 90;
 const lastVerified = p => [p.priceAsOf, ...(p.evidence || []).map(e => e.asOf)].filter(Boolean).sort().pop();
 const isStale = p => { const d = lastVerified(p); return !d || (Date.now() - new Date(d).getTime()) / 864e5 > STALE_DAYS; };
@@ -64,64 +66,135 @@ function view() {
   $('#app').classList.toggle('hidden', !logged);
   if (logged) load();
 }
-function logout() { sessionStorage.removeItem('tok'); close(); view(); }
+function logout() {
+  sessionStorage.removeItem('tok'); sessionStorage.removeItem('adminRole'); close();
+  adminRole = 'editor'; view();
+}
 $('#loginForm').addEventListener('submit', async e => {
   e.preventDefault(); $('#lerr').textContent = '';
   try {
     const { data } = await api.post('/login', { username: $('#u').value, password: $('#pw').value });
-    sessionStorage.setItem('tok', data.token); $('#pw').value = ''; view();
+    sessionStorage.setItem('tok', data.token); sessionStorage.setItem('adminRole', data.role);
+    adminRole = data.role; $('#pw').value = ''; view();
   } catch (err) { $('#lerr').textContent = errMsg(err); }
 });
 
 /* التنقل والإحصاءات */
 function chrome() {
-  const nav = TABS.map(([k, l]) => `<button class="nav" data-tab="${k}" aria-current="${k === tab}"><span>${l}</span>${!['reviews', 'audit'].includes(k) ? `<b>${counts[k] || 0}</b>` : ''}</button>`).join('');
+  const nav = TABS.filter(([k]) => adminRole === 'owner' || !['admins', 'sessions'].includes(k))
+    .map(([k, l]) => `<button class="nav" data-tab="${k}" aria-current="${k === tab}"><span>${l}</span>${['pending', 'approved', 'rejected'].includes(k) ? `<b>${counts[k] || 0}</b>` : ''}</button>`).join('');
   $('#navSide').innerHTML = nav; $('#navTop').innerHTML = nav;
   $('#title').textContent = TABS.find(t => t[0] === tab)[1];
+  $('#stats').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
+  $('#listToolbar').classList.toggle('hidden', tab === 'analytics');
+  document.querySelectorAll('.phone-export').forEach(el => el.classList.toggle('hidden', adminRole !== 'owner' || !['pending', 'approved', 'rejected'].includes(tab)));
+  $('#phoneSort').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
   const warn = counts.badScores ? `<div class="card p-4 col-span-full" style="border-color:var(--bad);background:var(--bad-bg)"><b style="color:var(--bad)">تنبيه:</b> ${counts.badScores} هاتفاً مقبولاً بدرجات خارج المدى 0 إلى 100 (غالباً بيانات قديمة بوحدة مختلفة). تُعامل كـ"لا بيانات" في الترتيب حتى تُصحَّح: عدّلها من هنا أو أعد تشغيل <span class="ltr">npm run seed</span>.</div>` : '';
   $('#stats').innerHTML = warn + ['pending', 'approved', 'rejected'].map(k =>
-    `<button class="card stat text-start" data-tab="${k}"><span class="hint">${ST[k][0]}</span><b>${counts[k] || 0}</b></button>`).join('') +
-    `<button class="card stat text-start" data-stale style="${counts.stale ? 'border-color:var(--warn)' : ''}"><span class="hint">تحتاج تحديثاً (أكثر من ${STALE_DAYS} يوماً)</span><b>${counts.stale || 0}</b></button>`;
+    `<button class="card stat text-start" data-stat="${k}" data-tab="${k}"><span class="hint">${ST[k][0]}</span><b>${counts[k] || 0}</b><span class="stat-link">عرض القائمة ←</span></button>`).join('') +
+    `<button class="card stat text-start" data-stat="stale" data-stale><span class="hint">تحتاج تحديثاً <span class="stat-note">أكثر من ${STALE_DAYS} يوماً</span></span><b>${counts.stale || 0}</b><span class="stat-link">مراجعة البيانات ←</span></button>`;
 }
 
 async function load() {
   $('#list').innerHTML = `<div class="card p-6 text-center mute">جارٍ التحميل...</div>`;
   try {
-    if (tab === 'reviews') { items = (await api.get('/reviews')).data.items; }
-    else if (tab === 'audit') { items = (await api.get('/audit')).data.items; }
-    else { const { data } = await api.get('/phones', { params: { status: tab } }); items = data.items; counts = data.counts; }
+    if (tab === 'analytics') {
+      analyticsData = (await api.get('/analytics', { params: { days: analyticsDays } })).data;
+    } else if (tab === 'reviews' || tab === 'audit') {
+      const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
+      items = data.items; page = data.page; pages = data.pages;
+    } else if (tab === 'admins' || tab === 'sessions') {
+      const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
+      items = data.items; page = data.page; pages = data.pages;
+    } else {
+      const { data } = await api.get('/phones', { params: { status: tab, q, page, pageSize, sort, stale: staleOnly ? 1 : undefined } });
+      items = data.items; counts = data.counts; page = data.page; pages = data.pages;
+    }
     chrome(); draw();
   } catch (e) { $('#list').innerHTML = `<div class="card p-6 text-center">${esc(errMsg(e))}</div>`; }
 }
 
+function pager() {
+  if (pages <= 1) return '';
+  return `<div class="pager"><span class="hint">صفحة ${page} من ${pages}</span>
+    <div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-page="${page - 1}" ${page <= 1 ? 'disabled' : ''}>السابق</button>
+    <button class="btn btn-ghost btn-sm" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>التالي</button></div></div>`;
+}
+
 function draw() {
-  const box = $('#list'), term = q.trim().toLowerCase();
+  const box = $('#list');
+  if (tab === 'analytics') {
+    const phoneName = p => p ? `${p.brand} ${p.name}` : 'هاتف محذوف';
+    const rows = (list, label) => list.length ? `<ol class="insight-list">${list.map((item, index) => {
+      const title = label(item);
+      const pct = Math.max(4, Math.round(item.count / list[0].count * 100));
+      return `<li><span class="insight-rank">${index + 1}</span><div class="insight-content"><div class="flex justify-between gap-3"><b>${esc(title)}</b><span class="hint">${item.count}</span></div><div class="insight-track"><i style="width:${pct}%"></i></div></div></li>`;
+    }).join('')}</ol>` : `<p class="hint">لا توجد بيانات بعد. يتطلب القياس موافقة الزائر.</p>`;
+    const priorityRows = analyticsData.priorities.map(p => ({
+      ...p,
+      count: p.count,
+      label: `${p.label} · الأهمية: ${p.weights.map((n, i) => `${i + 1}=${n}`).join('، ')}`
+    }));
+    box.innerHTML = `<div class="insights-head"><div><h2 class="h2">ما الذي يبحث عنه الزوار؟</h2><p class="hint">بيانات مجمّعة لمن وافقوا على الإحصاءات، دون إرسال نص البحث أو ربط الأحداث بهوية.</p></div>
+      <label class="insight-range">الفترة<select id="analyticsDays" class="field"><option value="7" ${analyticsDays === 7 ? 'selected' : ''}>7 أيام</option><option value="30" ${analyticsDays === 30 ? 'selected' : ''}>30 يوماً</option><option value="90" ${analyticsDays === 90 ? 'selected' : ''}>90 يوماً</option><option value="365" ${analyticsDays === 365 ? 'selected' : ''}>365 يوماً</option></select></label></div>
+      <div class="insight-summary"><article class="card"><span class="hint">إشارات مجمّعة</span><b>${analyticsData.totalEvents}</b></article><article class="card"><span class="hint">هواتف ظهرت بالبحث</span><b>${analyticsData.distinctPhones.searched}</b></article><article class="card"><span class="hint">أنواع الأولويات المختارة</span><b>${analyticsData.priorities.length}</b></article></div>
+      <div class="insight-grid">
+        <section class="card insight-card"><h3 class="h2">الأكثر ظهوراً في نتائج البحث</h3>${rows(analyticsData.searched, phoneName)}</section>
+        <section class="card insight-card"><h3 class="h2">الأكثر مشاهدة للتفاصيل</h3>${rows(analyticsData.viewed, phoneName)}</section>
+        <section class="card insight-card"><h3 class="h2">الأكثر ترشيحاً</h3>${rows(analyticsData.recommended, phoneName)}</section>
+        <section class="card insight-card"><h3 class="h2">أولويات الاختيار وأوزانها</h3>${rows(priorityRows, p => p.label)}</section>
+        <section class="card insight-card"><h3 class="h2">نطاقات الميزانية</h3>${rows(analyticsData.budgets, p => p.label)}</section>
+        <section class="card insight-card"><h3 class="h2">الفلاتر المستخدمة</h3>${rows(analyticsData.filters, p => p.label)}</section>
+        <section class="card insight-card"><h3 class="h2">المقارنات الأكثر تكراراً</h3>${rows(analyticsData.comparisons.map(c => ({ count: c.count, label: c.phones.map(phoneName).join(' × ') })), p => p.label)}</section>
+      </div>`;
+    return;
+  }
   if (tab === 'audit') {
-    box.innerHTML = items.length ? `<div class="card overflow-hidden"><table class="tbl"><thead><tr><th>الوقت</th><th>المشرف</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${items.map(a => `<tr>
+    box.innerHTML = items.length ? `<div class="card table-card overflow-x-auto"><table class="tbl"><thead><tr><th>الوقت</th><th>المشرف</th><th>العملية</th><th>التفاصيل</th></tr></thead><tbody>${items.map(a => `<tr>
       <td class="hint whitespace-nowrap">${new Date(a.createdAt).toLocaleString('en-GB', { dateStyle: 'short', timeStyle: 'short' })}</td>
       <td><bdi>${esc(a.admin)}</bdi></td><td><span class="tag">${esc(a.action)}</span></td>
-      <td>${a.name ? `<bdi>${esc(a.name)}</bdi>` : ''} <span class="hint">${esc(a.detail || '')}</span></td></tr>`).join('')}</tbody></table></div>` : `<div class="card p-8 text-center mute">لا توجد عمليات مسجّلة بعد.</div>`;
+      <td>${a.name ? `<bdi>${esc(a.name)}</bdi>` : ''} <span class="hint">${esc(a.detail || '')}</span></td></tr>`).join('')}</tbody></table></div>${pager()}` : `<div class="card p-8 text-center mute">لا توجد عمليات تطابق البحث.</div>`;
     return;
   }
   if (tab === 'reviews') {
-    const l = items.filter(r => !term || `${r.name} ${r.text} ${r.phone ? r.phone.name : ''}`.toLowerCase().includes(term));
-    box.innerHTML = l.length ? `<div class="space-y-3">${l.map(r => `
+    box.innerHTML = items.length ? `<div class="space-y-3">${items.map(r => `
       <article class="card p-4">
         <div class="flex items-center justify-between gap-3">
           <div class="min-w-0"><b><bdi>${esc(r.phone ? r.phone.name : 'هاتف محذوف')}</bdi></b> <span class="hint">· ${esc(r.name || 'مستخدم')} · ${fmtDate(r.createdAt)}</span></div></div>
         <p class="my-2">${esc(r.text)}</p>
         <button class="btn btn-ghost btn-sm" data-delrev="${r._id}">حذف التعليق</button>
-      </article>`).join('')}</div>` : `<div class="card p-8 text-center mute">لا توجد تعليقات.</div>`;
+      </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد تعليقات تطابق البحث.</div>`;
     return;
   }
-  const l = items.filter(p => (!term || `${p.brand} ${p.name}`.toLowerCase().includes(term)) && (!staleOnly || isStale(p)));
+  if (tab === 'admins') {
+    box.innerHTML = `<div class="card table-card overflow-x-auto"><table class="tbl"><thead><tr><th>اسم المشرف</th><th>الصلاحية</th><th>جلسات نشطة</th><th>تاريخ الإضافة</th><th></th></tr></thead>
+      <tbody>${items.map(a => `<tr><td><bdi>${esc(a.username)}</bdi>${a.username === $('#u').value.trim().toLowerCase() ? ' <span class="tag">حسابك</span>' : ''}</td>
+      <td><div class="flex gap-2"><select class="field role-select" id="adminRole_${a._id}" ${a.username === $('#u').value.trim().toLowerCase() ? 'disabled' : ''}><option value="owner" ${a.role === 'owner' ? 'selected' : ''}>مالك</option><option value="editor" ${a.role === 'editor' ? 'selected' : ''}>محرر</option></select><button class="btn btn-ghost btn-sm" data-admin-save="${a._id}" ${a.username === $('#u').value.trim().toLowerCase() ? 'disabled' : ''}>حفظ</button></div></td>
+      <td>${a.activeSessions}</td><td class="hint">${fmtDate(a.createdAt)}</td><td><button class="btn btn-bad btn-sm" data-admin-delete="${a._id}" ${a.username === $('#u').value.trim().toLowerCase() ? 'disabled' : ''}>حذف</button></td></tr>`).join('')}</tbody></table></div>
+      ${pager()}<button class="btn mt-3" data-admin-create>＋ إضافة مشرف</button>`;
+    return;
+  }
+  if (tab === 'sessions') {
+    box.innerHTML = items.length ? `<div class="card table-card overflow-x-auto"><table class="tbl"><thead><tr><th>المشرف</th><th>بدأت</th><th>تنتهي</th><th>الحالة</th><th></th></tr></thead><tbody>${items.map(s => `<tr>
+      <td><bdi>${esc(s.admin ? s.admin.username : 'مشرف محذوف')}</bdi></td><td class="hint">${new Date(s.createdAt).toLocaleString('en-GB')}</td><td class="hint">${new Date(s.expiresAt).toLocaleString('en-GB')}</td>
+      <td>${s.current ? '<span class="tag ok">هذه الجلسة</span>' : '<span class="tag">نشطة</span>'}</td><td><button class="btn btn-bad btn-sm" data-session-revoke="${s._id}">إنهاء</button></td></tr>`).join('')}</tbody></table></div>${pager()}` : `<div class="card p-8 text-center mute">لا توجد جلسات نشطة.</div>`;
+    return;
+  }
+
   const banner = staleOnly ? `<div class="flex items-center justify-between gap-3 mb-3"><span class="tag warn">عرض الهواتف التي تحتاج تحديثاً فقط</span><button class="btn btn-ghost btn-sm" data-stale-off>عرض الكل</button></div>` : '';
-  if (!l.length) { box.innerHTML = banner + `<div class="card p-8 text-center mute">${term || staleOnly ? 'لا نتائج.' : 'لا توجد هواتف في هذه القائمة.'}</div>`; return; }
-  box.innerHTML = banner + `<div class="card overflow-hidden"><table class="tbl">
-    <thead><tr><th>الهاتف</th><th class="hidden md:table-cell">السعر</th><th class="hidden md:table-cell">السنة</th><th class="hidden lg:table-cell">أُرسل</th><th>الحالة</th><th></th></tr></thead>
-    <tbody>${l.map(p => {
+  if (!items.length) { box.innerHTML = banner + `<div class="card p-8 text-center mute">${q || staleOnly ? 'لا نتائج.' : 'لا توجد هواتف في هذه القائمة.'}</div>`; return; }
+  const bulk = selected.size ? `<div class="bulk-bar"><b>محدد: ${selected.size}</b>
+    ${tab !== 'approved' ? '<button class="btn btn-sm" data-bulk-action="accept">قبول المحدد</button>' : ''}
+    ${tab !== 'rejected' ? '<button class="btn btn-ghost btn-sm" data-bulk-action="reject">رفض المحدد</button>' : ''}
+    <button class="btn btn-bad btn-sm" data-bulk-action="delete">حذف المحدد</button>
+    <button class="btn btn-ghost btn-sm" data-selection-clear>إلغاء التحديد</button></div>` : '';
+  const allSelected = items.every(p => selected.has(p._id));
+  box.innerHTML = banner + bulk + `<div class="card table-card overflow-x-auto"><table class="tbl">
+    <thead><tr><th><input type="checkbox" aria-label="تحديد كل هواتف الصفحة" data-select-page ${allSelected ? 'checked' : ''}></th><th>الهاتف</th><th class="hidden md:table-cell">السعر</th><th class="hidden md:table-cell">السنة</th><th class="hidden lg:table-cell">أُرسل</th><th>الحالة</th><th></th></tr></thead>
+    <tbody>${items.map(p => {
       const s = ST[p.status], m = missing(p), vf = p.evidence && p.evidence.length;
       return `<tr>
+        <td><input type="checkbox" aria-label="تحديد ${esc(p.brand)} ${esc(p.name)}" data-select-phone="${p._id}" ${selected.has(p._id) ? 'checked' : ''}></td>
         <td><div class="font-medium"><bdi>${esc(p.brand)} ${esc(p.name)}</bdi></div>
           <div class="hint md:hidden"><span class="ltr">$${p.price}</span> · ${p.year}</div>
           ${m.length ? `<span class="tag warn mt-1">ينقصه ${m.length} حقول</span>` : ''}${vf ? ' <span class="tag ok mt-1">موثّق</span>' : ''}${p.status === 'approved' && isStale(p) ? ' <span class="tag warn mt-1">بيانات قديمة</span>' : ''}</td>
@@ -130,18 +203,34 @@ function draw() {
         <td class="hidden lg:table-cell hint">${p.source === 'seed' ? 'أساسي' : fmtDate(p.createdAt)}</td>
         <td><span class="tag ${s[1]}">${s[0]}</span></td>
         <td><div class="flex gap-2 justify-end">
-          ${p.status === 'pending' ? `<button class="btn btn-sm" data-qa="${p._id}">قبول</button>` : ''}
+          ${p.status !== 'approved' ? `<button class="btn btn-sm" data-qa="${p._id}">قبول</button>` : ''}
           <button class="btn btn-ghost btn-sm" data-edit="${p._id}">${p.status === 'approved' ? 'تعديل' : 'مراجعة'}</button></div></td></tr>`;
-    }).join('')}</tbody></table></div>`;
+    }).join('')}</tbody></table></div>${pager()}`;
 }
-$('#q').addEventListener('input', e => { q = e.target.value; draw(); });
+
+let searchTimer;
+$('#q').addEventListener('input', e => {
+  q = e.target.value; page = 1; selected.clear();
+  clearTimeout(searchTimer); searchTimer = setTimeout(load, 250);
+});
+$('#phoneSort').addEventListener('change', e => { sort = e.target.value; page = 1; selected.clear(); load(); });
 
 /* لوحة المراجعة والتعديل */
 const sheet = html => { $('#sb').innerHTML = html; $('#sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden'; $('#sb').scrollTop = 0; };
 function close() { $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; }
 
 function edit(id) {
-  const p = items.find(x => x._id === id); if (!p) return;
+  const p = items.find(x => x._id === id); if (p) phoneSheet(p, false);
+}
+function addPhone() {
+  phoneSheet({
+    _id: 'new', brand: '', name: '', year: new Date().getFullYear(), price: '', priceAsOf: '',
+    chip: '', ram: '', storage: '', battery: '', charging: '', weight: '', updateYears: '',
+    screen: '', cameras: '', cpuScore: '', cameraScore: '', displayScore: '', evidence: [], buyLinks: [], status: 'pending'
+  }, true);
+}
+function phoneSheet(p, isNew) {
+  const id = p._id;
   const s = ST[p.status];
   const fields = GROUPS.map(([g, fs]) => `
     <section class="card p-4"><h3 class="font-bold mb-3">${g}</h3>
@@ -158,24 +247,23 @@ function edit(id) {
       <textarea id="f_buy" class="field code" rows="3" placeholder="اسم المتجر | https://... | 0">${esc(buyText(p))}</textarea></section>`;
   sheet(`
   <div class="sticky top-0 z-10 flex items-center justify-between gap-3 px-4 py-3" style="background:var(--bg)">
-    <div class="min-w-0"><h2 class="h2 truncate"><bdi>${esc(p.brand)} ${esc(p.name)}</bdi></h2>
-      <div class="flex items-center gap-2 mt-1"><span class="tag ${s[1]}">${s[0]}</span><span class="hint">${p.source === 'seed' ? 'هاتف أساسي' : 'أُرسل ' + fmtDate(p.createdAt)}</span></div></div>
+    <div class="min-w-0"><h2 class="h2 truncate">${isNew ? 'إضافة هاتف جديد' : `<bdi>${esc(p.brand)} ${esc(p.name)}</bdi>`}</h2>
+      <div class="flex items-center gap-2 mt-1"><span class="tag ${s[1]}">${s[0]}</span>${!isNew ? `<span class="hint">${p.source === 'seed' ? 'هاتف أساسي' : 'أُرسل ' + fmtDate(p.createdAt)}</span>` : ''}</div></div>
     <button class="ib" data-close aria-label="إغلاق">✕</button></div>
   <div class="px-4 pb-10 space-y-4">
-    ${p.rejectReason ? `<div class="card p-3 hint">سبب الرفض: ${esc(p.rejectReason)}</div>` : ''}
+    ${!isNew && p.rejectReason ? `<div class="card p-3 hint">سبب الرفض: ${esc(p.rejectReason)}</div>` : ''}
     ${missing(p).length ? `<div class="card p-3 text-[14px]" style="background:var(--warn-bg);border-color:#fedf89;color:var(--warn)">لا يمكن القبول قبل ملء الحقول المعلّمة بـ * وإضافة مصدر واحد على الأقل.</div>` : ''}
     ${fields}
     <div class="grid grid-cols-2 gap-2">
-      <button class="btn btn-ghost" data-save="${id}">حفظ</button>
-      ${p.status !== 'approved' ? `<button class="btn" data-approve="${id}">حفظ وقبول</button>` : ''}
+      ${isNew ? `<button class="btn btn-ghost" data-create-phone="pending">إضافة قيد المراجعة</button><button class="btn" data-create-phone="approved">إضافة وقبول</button>` : `<button class="btn btn-ghost" data-save="${id}">حفظ</button>${p.status !== 'approved' ? `<button class="btn" data-approve="${id}">حفظ وقبول</button>` : ''}`}
     </div>
-    ${p.status !== 'rejected' ? `<section class="card p-4 space-y-3"><h3 class="font-bold">رفض الهاتف</h3>
+    ${!isNew && p.status !== 'rejected' ? `<section class="card p-4 space-y-3"><h3 class="font-bold">رفض الهاتف</h3>
       <input id="reason" class="field" type="text" maxlength="200" placeholder="سبب الرفض (اختياري)">
       <button class="btn btn-ghost w-full" data-reject="${id}">رفض</button></section>` : ''}
-    ${p.status === 'approved' ? `<section class="card p-4 space-y-2"><h3 class="font-bold">أصوات المستخدمين</h3>
+    ${!isNew && p.status === 'approved' ? `<section class="card p-4 space-y-2"><h3 class="font-bold">أصوات المستخدمين</h3>
       <p class="hint">${p.upCount || 0} تأييد · ${p.downCount || 0} عدم تأييد. صفّرها فقط عند الاشتباه بتلاعب.</p>
       <button class="btn btn-ghost w-full" data-reset-votes="${id}">تصفير الأصوات</button></section>` : ''}
-    <button class="btn btn-bad w-full" data-del="${id}">حذف نهائي</button>
+    ${!isNew ? `<button class="btn btn-bad w-full" data-del="${id}">حذف نهائي</button>` : ''}
   </div>`);
 }
 
@@ -205,6 +293,16 @@ function importSheet() {
     <button class="btn w-full" data-import-run>استيراد</button>
   </div>`);
 }
+function createAdminSheet() {
+  sheet(`<div class="sticky top-0 z-10 flex items-center justify-between px-4 py-3" style="background:var(--bg)"><h2 class="h2">إضافة مشرف</h2><button class="ib" data-close aria-label="إغلاق">✕</button></div>
+    <form id="adminCreateForm" class="px-4 pb-10 space-y-4">
+      <div><label class="lb" for="newAdminUser">اسم المستخدم</label><input id="newAdminUser" class="field" dir="ltr" autocomplete="off" minlength="3" maxlength="24" required></div>
+      <div><label class="lb" for="newAdminPassword">كلمة مرور مؤقتة</label><input id="newAdminPassword" class="field" type="password" dir="ltr" minlength="8" maxlength="64" required><p class="hint mt-1">8 أحرف على الأقل.</p></div>
+      <div><label class="lb" for="newAdminRole">الصلاحية</label><select id="newAdminRole" class="field"><option value="editor">محرر — إدارة الهواتف والتعليقات</option><option value="owner">مالك — إدارة المشرفين والجلسات والتصدير</option></select></div>
+      <p id="adminCreateError" class="hint" role="alert"></p><button class="btn w-full" type="submit">إنشاء الحساب</button>
+    </form>`);
+}
+
 async function runImport() {
   const out = $('#imp_out'); out.style.color = 'var(--bad)';
   let phones;
@@ -218,27 +316,120 @@ async function runImport() {
   } catch (e) { out.textContent = errMsg(e); }
 }
 
+async function createPhone(status) {
+  try {
+    const { data } = await api.post(`/phones${status === 'approved' ? '?approve=1' : ''}`, collect());
+    close(); selected.clear(); tab = data.status; staleOnly = false; page = 1; q = ''; $('#q').value = '';
+    toast(data.status === 'approved' ? 'تمت إضافة الهاتف وقبوله' : 'تمت إضافة الهاتف إلى قائمة المراجعة');
+    load();
+  } catch (e) { toast(errMsg(e), false); }
+}
+
+async function bulkAction(action) {
+  const ids = [...selected];
+  if (!ids.length) return;
+  const labels = { accept: 'قبول', reject: 'رفض', delete: 'حذف نهائي' };
+  if (!await confirmBox(`${labels[action]} ${ids.length} هاتفاً محدداً؟${action === 'delete' ? ' سيُحذف معها التصويت والتعليقات ولا يمكن التراجع.' : ''}`, labels[action])) return;
+  try {
+    const { data } = await api.post('/phones/bulk', { action, ids });
+    selected.clear();
+    const errors = data.failed.map(x => `${x.id}: ${x.error}`);
+    toast(`تم تنفيذ الإجراء على ${data.updated.length} هاتف${errors.length ? `، وتعذّر على ${errors.length}:\n${errors.join('\n')}` : ''}`, errors.length === 0);
+    load();
+  } catch (e) { toast(errMsg(e), false); }
+}
+
+async function exportPhones(format) {
+  try {
+    const status = format === 'json' ? 'all' : tab;
+    const { data } = await api.get('/export/phones', { params: { format, status, q: format === 'csv' ? q : undefined, stale: format === 'csv' && staleOnly ? 1 : undefined }, responseType: 'blob' });
+    const url = URL.createObjectURL(data), link = document.createElement('a');
+    link.href = url; link.download = `phone-finder-${format === 'json' ? 'backup' : `phones-${status}`}-${new Date().toISOString().slice(0, 10)}.${format}`;
+    document.body.append(link); link.click(); link.remove(); setTimeout(() => URL.revokeObjectURL(url), 1000);
+    toast(format === 'json' ? 'تم تنزيل النسخة الاحتياطية' : 'تم تنزيل ملف CSV');
+  } catch (e) { toast(errMsg(e), false); }
+}
+
 document.addEventListener('click', async e => {
   const g = s => e.target.closest(s); let x;
   if (g('[data-close]')) return close();
   if (g('[data-logout]')) return logout();
   if (g('[data-import]')) return importSheet();
   if (g('[data-import-run]')) return runImport();
-  if (g('[data-stale]')) { tab = 'approved'; staleOnly = true; q = ''; $('#q').value = ''; return load(); }
-  if (g('[data-stale-off]')) { staleOnly = false; return draw(); }
-  if ((x = g('[data-tab]'))) { tab = x.dataset.tab; staleOnly = false; q = ''; $('#q').value = ''; return load(); }
+  if (g('[data-phone-create]')) return addPhone();
+  if ((x = g('[data-create-phone]'))) return createPhone(x.dataset.createPhone);
+  if ((x = g('[data-export]'))) return exportPhones(x.dataset.export);
+  if ((x = g('[data-page]'))) { page = Number(x.dataset.page); return load(); }
+  if ((x = g('[data-bulk-action]'))) return bulkAction(x.dataset.bulkAction);
+  if (g('[data-selection-clear]')) { selected.clear(); return draw(); }
+  if (g('[data-admin-create]')) return createAdminSheet();
+  if ((x = g('[data-admin-save]'))) {
+    try {
+      await api.patch(`/admins/${x.dataset.adminSave}`, { role: $(`#adminRole_${x.dataset.adminSave}`).value });
+      toast('تم تحديث صلاحية المشرف'); load();
+    } catch (er) { toast(errMsg(er), false); }
+    return;
+  }
+  if ((x = g('[data-admin-delete]'))) {
+    if (await confirmBox('حذف حساب المشرف وإنهاء كل جلساته؟', 'حذف المشرف')) {
+      try { await api.delete(`/admins/${x.dataset.adminDelete}`); toast('تم حذف حساب المشرف'); load(); }
+      catch (er) { toast(errMsg(er), false); }
+    }
+    return;
+  }
+  if ((x = g('[data-session-revoke]'))) {
+    if (await confirmBox('إنهاء جلسة المشرف المحددة؟', 'إنهاء الجلسة')) {
+      try {
+        const { data } = await api.delete(`/sessions/${x.dataset.sessionRevoke}`);
+        if (data.current) { logout(); toast('تم إنهاء جلستك الحالية'); }
+        else { toast('تم إنهاء الجلسة'); load(); }
+      } catch (er) { toast(errMsg(er), false); }
+    }
+    return;
+  }
+  if (g('[data-stale]')) { tab = 'approved'; staleOnly = true; selected.clear(); page = 1; q = ''; $('#q').value = ''; return load(); }
+  if (g('[data-stale-off]')) { staleOnly = false; page = 1; return load(); }
+  if ((x = g('[data-tab]'))) { tab = x.dataset.tab; staleOnly = false; selected.clear(); page = 1; q = ''; $('#q').value = ''; return load(); }
   if ((x = g('[data-edit]'))) return edit(x.dataset.edit);
   if ((x = g('[data-qa]'))) {
     const id = x.dataset.qa, p = items.find(i => i._id === id);
     if (missing(p).length) { toast('أكمل الحقول الناقصة والمصادر أولاً', false); return edit(id); }
+    selected.delete(id);
     return run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف');
   }
-  if ((x = g('[data-save]'))) { if (await save(x.dataset.save)) { toast('تم الحفظ'); load(); } return; }
-  if ((x = g('[data-approve]'))) { const id = x.dataset.approve; if (await save(id)) run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف'); return; }
-  if ((x = g('[data-reject]'))) { const id = x.dataset.reject; return run(() => api.patch(`/phones/${id}/reject`, { reason: $('#reason').value }), 'تم رفض الهاتف'); }
+  if ((x = g('[data-save]'))) { if (await save(x.dataset.save)) { selected.delete(x.dataset.save); toast('تم الحفظ'); load(); } return; }
+  if ((x = g('[data-approve]'))) { const id = x.dataset.approve; if (await save(id)) { selected.delete(id); run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف'); } return; }
+  if ((x = g('[data-reject]'))) { const id = x.dataset.reject; selected.delete(id); return run(() => api.patch(`/phones/${id}/reject`, { reason: $('#reason').value }), 'تم رفض الهاتف'); }
   if ((x = g('[data-reset-votes]'))) { if (await confirmBox('تصفير كل أصوات هذا الهاتف؟ لا يمكن التراجع.', 'تصفير')) run(() => api.delete(`/phones/${x.dataset.resetVotes}/votes`), 'تم تصفير الأصوات'); return; }
-  if ((x = g('[data-del]'))) { if (await confirmBox('حذف هذا الهاتف وكل تعليقاته نهائياً؟', 'حذف')) run(() => api.delete(`/phones/${x.dataset.del}`), 'تم الحذف'); return; }
+  if ((x = g('[data-del]'))) { if (await confirmBox('حذف هذا الهاتف وكل تعليقاته نهائياً؟', 'حذف')) { selected.delete(x.dataset.del); run(() => api.delete(`/phones/${x.dataset.del}`), 'تم الحذف'); } return; }
   if ((x = g('[data-delrev]'))) { if (await confirmBox('حذف هذا التعليق؟', 'حذف')) { try { await api.delete(`/reviews/${x.dataset.delrev}`); toast('تم حذف التعليق'); load(); } catch (er) { toast(errMsg(er), false); } } }
+});
+document.addEventListener('change', e => {
+  if (e.target.matches('#analyticsDays')) {
+    analyticsDays = Number(e.target.value) || 30;
+    load();
+    return;
+  }
+  const checkbox = e.target.closest('[data-select-phone]');
+  if (checkbox) {
+    if (checkbox.checked) selected.add(checkbox.dataset.selectPhone); else selected.delete(checkbox.dataset.selectPhone);
+    draw(); return;
+  }
+  if (e.target.matches('[data-select-page]')) {
+    items.forEach(p => e.target.checked ? selected.add(p._id) : selected.delete(p._id));
+    draw();
+  }
+});
+document.addEventListener('submit', async e => {
+  if (e.target.id === 'adminCreateForm') {
+    e.preventDefault();
+    const error = $('#adminCreateError'); error.textContent = '';
+    try {
+      await api.post('/admins', { username: $('#newAdminUser').value, password: $('#newAdminPassword').value, role: $('#newAdminRole').value });
+      close(); toast('تم إنشاء حساب المشرف'); load();
+    } catch (er) { error.textContent = errMsg(er); }
+    return;
+  }
 });
 document.addEventListener('keydown', e => { if (e.key === 'Escape') { close(); } });
 

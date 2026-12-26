@@ -55,8 +55,25 @@ voteSchema.index({ phone: 1, voter: 1 }, { unique: true }); // صوت واحد �
 
 const adminSchema = new Schema({
   username: { type: String, required: true, unique: true, lowercase: true, trim: true },
-  passwordHash: { type: String, required: true }
+  passwordHash: { type: String, required: true },
+  role: { type: String, enum: ['owner', 'editor'], default: 'owner' }
 }, { timestamps: true });
+
+const adminSessionSchema = new Schema({
+  admin: { type: Schema.Types.ObjectId, ref: 'Admin', required: true, index: true },
+  tokenId: { type: String, required: true, unique: true },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } },
+  revokedAt: { type: Date, default: null }
+}, { timestamps: { createdAt: true, updatedAt: false } });
+
+const analyticsDailySchema = new Schema({
+  day: { type: String, required: true },
+  metric: { type: String, enum: ['search', 'view', 'recommendation', 'priority', 'comparison', 'budget', 'filter'], required: true },
+  key: { type: String, required: true, maxlength: 120 },
+  count: { type: Number, default: 0, min: 0 },
+  expiresAt: { type: Date, required: true, index: { expires: 0 } }
+}, { versionKey: false });
+analyticsDailySchema.index({ day: 1, metric: 1, key: 1 }, { unique: true });
 
 const userSchema = new Schema({
   username: { type: String, required: true, unique: true, lowercase: true, trim: true },
@@ -78,6 +95,8 @@ const auditSchema = new Schema({
 
 module.exports = {
   AuditLog: mongoose.model('AuditLog', auditSchema),
+  AdminSession: mongoose.model('AdminSession', adminSessionSchema),
+  AnalyticsDaily: mongoose.model('AnalyticsDaily', analyticsDailySchema),
   Phone: mongoose.model('Phone', phoneSchema),
   Review: mongoose.model('Review', reviewSchema),
   Vote: mongoose.model('Vote', voteSchema),

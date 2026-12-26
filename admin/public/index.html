@@ -11,8 +11,8 @@
 <body>
 
 <main id="login" class="hidden min-h-screen grid place-items-center p-4">
-  <form id="loginForm" class="card p-6 w-full max-w-sm space-y-4">
-    <div><div class="tile mb-3">ه</div><h1 class="text-2xl font-bold">دخول الأدمن</h1><p class="hint">لوحة إدارة هاتفك على مقاسك</p></div>
+  <form id="loginForm" class="card login-card p-6 w-full max-w-sm space-y-4">
+    <div><div class="brand-mark mb-3">ه</div><p class="eyebrow">هاتفك على مقاسك</p><h1 class="text-2xl font-bold">دخول الأدمن</h1><p class="hint">إدارة الهواتف والمراجعات من مكان واحد</p></div>
     <div><label class="lb" for="u">اسم المستخدم</label><input id="u" class="field" type="text" autocomplete="username" required dir="ltr"></div>
     <div><label class="lb" for="pw">كلمة السر</label><input id="pw" class="field" type="password" autocomplete="current-password" required dir="ltr"></div>
     <p id="lerr" class="hint" style="color:var(--bad)"></p>
@@ -22,21 +22,45 @@
 
 <div id="app" class="hidden shell">
   <aside class="side hidden">
-    <div class="flex items-center gap-3 px-2 pb-5"><div class="tile">ه</div><b>لوحة الأدمن</b></div>
+    <div class="side-brand">
+      <div class="brand-mark">ه</div>
+      <div><b>هاتفك على مقاسك</b><span>لوحة الإدارة</span></div>
+    </div>
+    <p class="side-label">مساحة العمل</p>
     <nav id="navSide" class="flex flex-col gap-1"></nav>
-    <button class="btn btn-ghost btn-sm mt-auto" data-import>استيراد هواتف</button>
-    <button class="btn btn-ghost btn-sm" data-logout>تسجيل الخروج</button>
+    <div class="side-footer">
+      <button class="btn side-action" data-import>＋ <span>استيراد هواتف</span></button>
+      <button class="btn side-action" data-logout>↪ <span>تسجيل الخروج</span></button>
+      <p>إدارة المحتوى · إصدار داخلي</p>
+    </div>
   </aside>
   <div class="min-w-0">
     <header class="topbar min-[900px]:hidden">
-      <div class="flex items-center justify-between px-4 py-3"><b>لوحة الأدمن</b><div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-import>استيراد</button><button class="btn btn-ghost btn-sm" data-logout>خروج</button></div></div>
+      <div class="mobile-brand flex items-center justify-between px-4 py-3">
+        <div class="flex items-center gap-2"><div class="brand-mark brand-mark-sm">ه</div><b>لوحة الإدارة</b></div>
+        <div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-import>استيراد</button><button class="btn btn-ghost btn-sm" data-logout>خروج</button></div>
+      </div>
       <nav id="navTop" class="flex gap-1 overflow-x-auto px-3 pb-2"></nav>
     </header>
-    <main class="p-4 md:p-8 space-y-5 max-w-5xl">
-      <div id="stats" class="grid grid-cols-2 md:grid-cols-4 gap-3"></div>
-      <div class="flex flex-wrap items-center justify-between gap-3">
-        <h1 id="title" class="text-2xl font-bold"></h1>
-        <input id="q" class="field" style="max-width:280px" type="search" placeholder="بحث بالاسم أو الشركة">
+    <main class="admin-main p-4 md:p-8">
+      <div class="page-heading">
+        <div><p class="eyebrow">مركز إدارة المحتوى</p><h1 id="title" class="text-2xl font-bold"></h1><p class="hint">راجع بيانات الهواتف، تابع حالتها، وحافظ على دقة المحتوى.</p></div>
+        <div class="page-actions">
+          <button class="btn btn-ghost desktop-import" data-import>استيراد JSON</button>
+          <button class="btn" data-phone-create>＋ إضافة هاتف</button>
+        </div>
+      </div>
+      <div id="stats" class="admin-stats"></div>
+      <div id="listToolbar" class="list-toolbar">
+        <div><b>السجلات</b><span class="hint">ابحث بالاسم أو الشركة لتصل بسرعة إلى الهاتف المطلوب.</span></div>
+        <div class="list-controls">
+          <input id="q" class="field" type="search" placeholder="بحث بالاسم أو الشركة">
+          <select id="phoneSort" class="field" aria-label="ترتيب الهواتف">
+            <option value="newest">الأحدث</option><option value="oldest">الأقدم</option><option value="name">الاسم</option><option value="priceAsc">الأقل سعراً</option><option value="priceDesc">الأعلى سعراً</option>
+          </select>
+          <button class="btn btn-ghost btn-sm phone-export" data-export="csv">تنزيل CSV</button>
+          <button class="btn btn-ghost btn-sm phone-export" data-export="json">نسخة JSON كاملة</button>
+        </div>
       </div>
       <section id="list" aria-live="polite"></section>
     </main>

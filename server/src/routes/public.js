@@ -1,10 +1,11 @@
 const crypto = require('crypto');
 const router = require('express').Router();
 const { Phone, Review, Vote } = require('../models');
-const { submissionSchema, reviewSchema, voteSchema } = require('../validation');
+const { submissionSchema, reviewSchema, voteSchema, analyticsEventSchema } = require('../validation');
 const { ah, validate, checkId } = require('../util');
 const { submitLimiter, reviewLimiter, voteLimiter } = require('../limits');
 const { CRITERIA, CRITERIA_LIST, parsePriorities, recommend, describe, applyFilters, valuePicks, segmentOf, SEGMENTS, upgradeReport, searchPhones, SORTS, trustScore, MIN_VOTES } = require('../scoring');
+const { increment, recordEvent } = require('../analytics');
 
 router.param('id', checkId);
 
@@ -55,6 +56,16 @@ router.get('/criteria', (req, res) => res.json(CRITERIA_LIST));
 router.get('/brands', ah(async (req, res) => res.json((await Phone.distinct('brand', { status: 'approved' })).sort())));
 router.get('/phones', ah(async (req, res) => res.json(await loadApproved())));
 
+router.post('/analytics/events', (req, res, next) => {
+  if (req.get('X-Analytics-Consent') !== '1') return res.status(204).end();
+  const parsed = analyticsEventSchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: 'بيانات الإحصاءات غير صالحة' });
+  req.analyticsEvent = parsed.data;
+  next();
+}, ah(async (req, res) => {
+  res.json(await recordEvent(req.analyticsEvent));
+}));
+
 // التوصية: /recommend?budget=500&priorities=camera:5,battery:3&verified=1
 router.get('/recommend', ah(async (req, res) => {
   const budget = Number(req.query.budget);
@@ -79,6 +90,9 @@ router.get('/recommend', ah(async (req, res) => {
 router.get('/phones/:id', ah(async (req, res) => {
   const me = (await loadApproved()).find(x => x.id === req.params.id);
   if (!me) return res.status(404).json({ error: 'الهاتف غير موجود' });
+  if (req.get('X-Analytics-Consent') === '1') {
+    increment('view', me.id).catch(error => console.error('تعذّر تسجيل إحصائية مشاهدة الهاتف:', error));
+  }
   const reviews = await Review.find({ phone: req.params.id }).sort({ createdAt: -1 }).limit(50).select('name text createdAt -_id').lean();
   const voter = deviceOf(req);
   const mine = voter ? await Vote.findOne({ phone: req.params.id, voter }).lean() : null;

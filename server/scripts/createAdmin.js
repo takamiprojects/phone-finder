@@ -1,7 +1,7 @@
 require('dotenv').config();
 const mongoose = require('mongoose');
 const bcrypt = require('bcryptjs');
-const { Admin } = require('../src/models');
+const { Admin, AdminSession } = require('../src/models');
 
 (async () => {
   const [username, password] = process.argv.slice(2);
@@ -11,7 +11,8 @@ const { Admin } = require('../src/models');
   }
   await mongoose.connect(process.env.MONGODB_URI);
   const passwordHash = await bcrypt.hash(password, 12);
-  await Admin.findOneAndUpdate({ username: username.toLowerCase() }, { passwordHash }, { upsert: true, new: true });
+  const admin = await Admin.findOneAndUpdate({ username: username.toLowerCase() }, { passwordHash, role: 'owner' }, { upsert: true, new: true });
+  await AdminSession.updateMany({ admin: admin._id, revokedAt: null }, { revokedAt: new Date() });
   console.log(`تم حفظ الأدمن: ${username.toLowerCase()}`);
   await mongoose.disconnect();
 })().catch(e => { console.error(e.message); process.exit(1); });
