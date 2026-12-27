@@ -27,6 +27,8 @@ test('تدفق كامل: إرسال → مراجعة → قبول → ظهور �
   assert.deepStrictEqual([tl[0].max, tl[6].max], [150, null]);
   const one = (await call('GET', `/phones/${tiers[0].id}`)).data;
   assert.strictEqual(one.valueTier, tiers[0].valueTier);
+  assert.ok(Array.isArray(one.alternatives) && one.alternatives.length <= 3);
+  assert.ok(one.alternatives.every(x => x.phone.id !== one.id && x.phone.price <= one.price * 1.15));
 
   const rec = await call('GET', '/recommend?budget=500&priorities=camera:5,battery:3');
   assert.strictEqual(rec.status, 200);
@@ -83,6 +85,16 @@ test('تدفق كامل: إرسال → مراجعة → قبول → ظهور �
   assert.ok(refuse.data.details.some(d => d.field === 'evidence'));
   assert.strictEqual((await call('PATCH', `/admin/phones/${mine._id}/approve`, null, token)).status, 200);
   assert.strictEqual((await call('GET', '/phones')).data.length, before + 1);
+
+  // بلاغ عن مواصفة: يرسل الزائر الحقل فقط، وتظهر القيمة الحالية للأدمن
+  assert.strictEqual((await call('POST', `/phones/${mine._id}/reports`, { field: 'unknown' })).status, 400);
+  const report = await call('POST', `/phones/${mine._id}/reports`, { field: 'chip' });
+  assert.strictEqual(report.status, 201);
+  const reports = await call('GET', `/admin/reports?q=${encodeURIComponent(unique)}`, null, token);
+  const chipReport = reports.data.items.find(r => r._id === report.data.id);
+  assert.deepStrictEqual([chipReport.label, chipReport.value, chipReport.status], ['المعالج', example.chip, 'pending']);
+  assert.strictEqual((await call('PATCH', `/admin/reports/${report.data.id}/resolve`, null, token)).data.status, 'resolved');
+  assert.strictEqual((await call('DELETE', `/admin/reports/${report.data.id}`, null, token)).status, 200);
 
   // الأصوات: جهاز واحد = صوت واحد قابل للتغيير والسحب، والنسبة بعد 5 أصوات
   const id = mine._id;

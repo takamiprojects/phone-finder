@@ -397,24 +397,59 @@ async function open(id, opt = {}) {
   try { d = (await api.get(`/phones/${encodeURIComponent(id)}`, { headers: { 'X-Device': DEVICE } })).data; }
   catch (e) { return sheet(head('تعذّر التحميل') + `<p class="px-4">${esc(errMsg(e))}</p>`); }
   const p = norm(d), rv = d.reviews || [];
+  const scoreMetrics = [
+    ['cpuScore', 'قوة المعالج', COLORS.cpu],
+    ['cameraScore', 'الكاميرا', COLORS.camera],
+    ['displayScore', 'الشاشة', COLORS.display]
+  ].filter(([key]) => Number.isFinite(p[key]) && p[key] >= 0 && p[key] <= 100);
+  const scoreOverview = scoreMetrics.length ? `<section class="card score-panel">
+    <div><h3 class="h2">لمحة عن الأداء</h3><p class="hint">مؤشرات مختصرة تساعدك على قراءة المواصفات.</p></div>
+    <div class="score-grid">${scoreMetrics.map(([key, label, color]) => `<div class="score-item">
+      <div class="flex justify-between gap-2"><b>${label}</b><span class="ltr">${Math.round(p[key])}/100</span></div>
+      <div class="score-meter"><i style="width:${Math.round(p[key])}%;--score-color:${color}"></i></div>
+    </div>`).join('')}</div>
+  </section>` : '';
+  const alternatives = (d.alternatives || []).map(item => ({ ...item, phone: norm(item.phone) }));
+  const alternativesSection = alternatives.length ? `<section class="space-y-3">
+    <div class="alternatives-heading"><div><h3 class="h2">منافسون يستحقون نظرة</h3><p class="hint">بدائل قريبة أو أقوى، بسعر مماثل أو أعلى حتى 15٪، مع خيارات أوفر عند توفرها.</p></div><span class="tag">${alternatives.length === 1 ? 'بديل واحد' : alternatives.length === 2 ? 'بديلان' : `${alternatives.length} بدائل`}</span></div>
+    <div class="alternatives-grid">${alternatives.map((item, index) => {
+      const phone = item.phone;
+      const relation = item.gain >= 8 ? ['أقوى إجمالاً', 'ok'] : item.gain <= -5 ? ['أوفر', 'warn'] : ['منافس قريب', ''];
+      const price = item.priceDiff < 0 ? `أوفر بـ ${money(-item.priceDiff)}` : item.priceDiff > 0 ? `أعلى بـ ${money(item.priceDiff)}` : 'السعر نفسه';
+      const detail = item.gain >= 8 ? `أداء أفضل بنحو ${item.gain}% · ${price}` : item.gain <= -5 ? `أداء أقل بنحو ${-item.gain}% · ${price}` : `أداء قريب · ${price}`;
+      return `<article class="card alternative-card fade${tierCls(phone)}">
+        <div class="alternative-main">${tile(phone)}<div class="min-w-0 flex-1"><span class="hint">بديل ${index + 1} · ${esc(phone.brand)}</span><h4 class="alternative-name"><bdi>${phone.name}</bdi></h4><span class="hint">${phone.year}</span></div></div>
+        <div class="alternative-price"><strong class="ltr">${money(phone.price)}</strong><span class="tag ${relation[1]}">${relation[0]}</span></div>
+        <p class="hint">${detail}</p>
+        <div class="alternative-actions"><button data-open="${phone.id}" class="btn btn-ghost btn-sm flex-1">عرض الهاتف</button>${cmpChip(phone.id)}${favoriteButton(phone.id)}</div>
+        ${tierWm(phone)}
+      </article>`;
+    }).join('')}</div>
+  </section>` : `<section class="card alternatives-empty"><span class="alternatives-spark" aria-hidden="true">✦</span><div><h3 class="h2">نبحث عن منافسين مناسبين</h3><p class="hint">لا توجد حالياً هواتف أخرى قريبة في الأداء والسعر من هذا الهاتف.</p></div></section>`;
   VOTE = { id: p.id, up: d.up, down: d.down, votes: d.votes, approval: d.approval, myVote: d.myVote || 0, myReason: d.myReason || null, reasons: { ...(d.reasons || {}) } };
   document.title = `${d.brand} ${d.name} · ${HOME_TITLE}`;
-  const row = (a, b) => `<div><dt>${a}</dt><dd>${b}</dd></div>`;
+  const row = (a, b, field) => `<div><dt>${a}</dt><dd class="detail-value">${b}</dd>${field ? `<button class="btn btn-ghost btn-sm spec-report" data-report="${field}" aria-label="الإبلاغ عن عدم دقة ${a}" title="الإبلاغ عن عدم دقة ${a}">غير دقيقة</button>` : ''}</div>`;
   const srcRow = f => { const e = p.evidence.filter(x => x.field === f);
     return `<div><dt>${SRC[f]}</dt><dd>${e.length ? e.map(x => `<span class="tag ok">موثّق</span> ${x.url ? `<a href="${x.url}" target="_blank" rel="noopener noreferrer nofollow" style="color:var(--acc);text-decoration:underline">${x.label}</a>` : x.label} <span class="hint">${x.asOf}</span>`).join('<br>') : '<span class="tag warn">تقدير</span>'}</dd></div>`; };
   sheet(head(`<bdi>${p.name}</bdi>`) + `
   <div class="px-4 pb-10 space-y-4">
-    <div class="card p-4${tierCls(p)}" style="--pad:1rem">${tierRibbon(p)}<div class="flex items-center gap-3">${tile(p)}
-      <div class="flex-1"><div class="text-2xl font-bold"><span class="ltr">${money(p.price)}</span> <span class="hint font-normal">${p.priceAsOf ? 'بتاريخ ' + esc(p.priceAsOf) : 'سعر تقريبي غير موثّق'}</span></div>
-      <div>${approvalText(p)}</div></div></div>${tierWm(p)}</div>
+    <section class="phone-hero card${tierCls(p)}">${tierRibbon(p)}
+      <div class="phone-hero-main">${tile(p)}<div class="min-w-0"><div class="flex flex-wrap gap-2"><span class="tag">${p.brand}</span><span class="tag">${p.year}</span></div>
+        <h3 class="phone-hero-name"><bdi>${p.name}</bdi></h3><p class="hint">نظرة أوضح على الأداء والقيمة قبل اتخاذ قرارك.</p></div></div>
+      <div class="phone-hero-foot"><div><span class="hint">السعر التقريبي</span><strong class="phone-hero-price ltr">${money(p.price)}</strong><span class="hint">${p.priceAsOf ? 'بتاريخ ' + esc(p.priceAsOf) : 'غير موثّق'}</span></div><div class="phone-hero-votes">${approvalText(p)}</div></div>
+      ${tierWm(p)}
+    </section>
     <div class="flex justify-end">${favoriteButton(p.id)}</div>
     ${voteBox()}
+    ${scoreOverview}
     <dl class="card px-4">
-      ${row('الشركة', p.brand)}${row('سنة الإصدار', p.year)}${row('المعالج', `<bdi>${p.chip}</bdi>`)}
-      ${row('الرام', p.ram + 'GB')}${row('التخزين', p.storage >= 1024 ? (p.storage / 1024) + 'TB' : p.storage + 'GB')}${row('الشاشة', p.screen)}
-      ${row('الكاميرات', `<bdi>${p.cameras}</bdi>`)}${row('البطارية', p.battery.toLocaleString('en-US') + 'mAh')}${row('الشحن السلكي', p.charging + 'W')}
-      ${p.weight ? row('الوزن', p.weight + 'g') : ''}${p.updateYears != null ? row('مدة التحديثات', p.updateYears + ' سنوات') : ''}${d.updatedAt ? row('آخر تحديث للبيانات', new Date(d.updatedAt).toLocaleDateString('en-GB')) : ''}
+      ${row('الشركة', p.brand)}${row('سنة الإصدار', p.year)}${row('المعالج', `<bdi>${p.chip}</bdi>`, 'chip')}
+      ${row('الرام', p.ram + 'GB', 'ram')}${row('التخزين', p.storage >= 1024 ? (p.storage / 1024) + 'TB' : p.storage + 'GB', 'storage')}${row('الشاشة', p.screen, 'screen')}
+      ${row('الكاميرات', `<bdi>${p.cameras}</bdi>`, 'cameras')}${row('البطارية', p.battery.toLocaleString('en-US') + 'mAh', 'battery')}${row('الشحن السلكي', p.charging + 'W', 'charging')}
+      ${p.weight ? row('الوزن', p.weight + 'g', 'weight') : ''}${p.updateYears != null ? row('مدة التحديثات', p.updateYears + ' سنوات', 'updateYears') : ''}${d.updatedAt ? row('آخر تحديث للبيانات', new Date(d.updatedAt).toLocaleDateString('en-GB')) : ''}
     </dl>
+    <p class="hint">هل وجدت مواصفة غير دقيقة؟ أبلغنا من الزر بجانبها.</p>
+    ${alternativesSection}
     <button class="btn btn-ghost w-full" data-upgrade="${p.id}">هل يستحق الترقية من هاتفي الحالي؟</button>
     <section class="card px-4"><h3 class="h2 pt-4">مصادر البيانات</h3><dl>${['price', 'cpu', 'camera', 'display', 'specs'].map(srcRow).join('')}</dl></section>
     ${buyHtml(d.buyLinks)}
@@ -466,10 +501,22 @@ async function sendSug() {
 }
 
 /* الأحداث */
-document.addEventListener('click', e => {
+document.addEventListener('click', async e => {
   const g = s => e.target.closest(s); let x;
   if (g('[data-close]')) return close();
   if ((x = g('[data-open]'))) return open(x.dataset.open);
+  if ((x = g('[data-report]'))) {
+    x.disabled = true;
+    try {
+      const { data } = await api.post(`/phones/${encodeURIComponent(VOTE.id)}/reports`, { field: x.dataset.report });
+      x.textContent = 'تم الإبلاغ';
+      toast(data.message);
+    } catch (err) {
+      x.disabled = false;
+      toast(errMsg(err));
+    }
+    return;
+  }
   if ((x = g('[data-send]'))) return send(x.dataset.send);
   if (g('[data-sug]')) return sendSug();
   if (g('[data-suggest]')) return suggest();

@@ -137,6 +137,23 @@ function upgradeReport(a, b) {
   return { verdict, gain: Math.round(gain * 100), bigGains: big, priceDiff: b.price - a.price, rows };
 }
 
+function phoneAlternatives(phone, phones, limit = 3) {
+  if (!(phone.price > 0)) return [];
+  return phones
+    .filter(candidate => candidate.id !== phone.id && candidate.price <= phone.price * 1.15)
+    .map(candidate => {
+      const comparison = upgradeReport(phone, candidate);
+      const comparable = comparison.rows.filter(row => QUALITY.includes(row.key)).length;
+      if (comparable < 3 || comparison.gain < -18 || (comparison.gain < -5 && comparison.priceDiff >= 0)) return null;
+      const rank = comparison.gain - Math.abs(comparison.priceDiff / phone.price) * 20;
+      return { phone: candidate, gain: comparison.gain, priceDiff: comparison.priceDiff, rank };
+    })
+    .filter(Boolean)
+    .sort((a, b) => b.rank - a.rank || b.gain - a.gain || a.priceDiff - b.priceDiff)
+    .slice(0, limit)
+    .map(({ rank, ...item }) => item);
+}
+
 // التصفّح والبحث: اسم/شركة (كل كلمة يجب أن تظهر)، فلاتر مواصفات، وترتيب
 const norm = s => String(s).toLowerCase().replace(/[^a-z0-9\u0600-\u06ff]+/g, '');
 const valueScore = p => { const v = valueRaw(p); return v === null ? null : Math.round(CRITERIA.value.t(v) * 100); };
@@ -169,4 +186,4 @@ function searchPhones(phones, o = {}) {
 const describe = (p, key) => { const c = CRITERIA[key]; return has(c.v(p)) ? c.fmt(p) : null; };
 const CRITERIA_LIST = Object.entries(CRITERIA).map(([key, c]) => ({ key, label: c.label }));
 
-module.exports = { trustScore, MIN_VOTES, searchPhones, SORTS, valueScore, upgradeReport, valuePicks, segmentOf, SEGMENTS, applyFilters, CRITERIA, CRITERIA_LIST, parsePriorities, recommend, rawScore, describe };
+module.exports = { trustScore, MIN_VOTES, searchPhones, SORTS, valueScore, upgradeReport, phoneAlternatives, valuePicks, segmentOf, SEGMENTS, applyFilters, CRITERIA, CRITERIA_LIST, parsePriorities, recommend, rawScore, describe };

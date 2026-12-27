@@ -45,6 +45,15 @@ const reviewSchema = new Schema({
 }, { timestamps: true });
 reviewSchema.index({ phone: 1, voter: 1 }, { unique: true }); // تعليق واحد لكل جهاز لكل هاتف
 
+const specReportSchema = new Schema({
+  phone: { type: Schema.Types.ObjectId, required: true, index: true },
+  phoneName: { type: String, required: true },
+  field: { type: String, enum: ['chip', 'ram', 'storage', 'battery', 'charging', 'screen', 'cameras', 'weight', 'updateYears'], required: true },
+  label: { type: String, required: true },
+  value: { type: String, required: true },
+  status: { type: String, enum: ['pending', 'resolved'], default: 'pending', index: true }
+}, { timestamps: true });
+
 const voteSchema = new Schema({
   phone: { type: Schema.Types.ObjectId, ref: 'Phone', required: true, index: true },
   voter: { type: String, required: true },
@@ -99,6 +108,7 @@ module.exports = {
   AnalyticsDaily: mongoose.model('AnalyticsDaily', analyticsDailySchema),
   Phone: mongoose.model('Phone', phoneSchema),
   Review: mongoose.model('Review', reviewSchema),
+  SpecReport: mongoose.model('SpecReport', specReportSchema),
   Vote: mongoose.model('Vote', voteSchema),
   Favorite: mongoose.model('Favorite', favoriteSchema),
   User: mongoose.model('User', userSchema),

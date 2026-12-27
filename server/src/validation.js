@@ -48,6 +48,10 @@ const reviewSchema = z.object({
   text: txt(10, 400)
 });
 
+const specReportSchema = z.object({
+  field: z.enum(['chip', 'ram', 'storage', 'battery', 'charging', 'screen', 'cameras', 'weight', 'updateYears'])
+}).strict();
+
 // تأييد (1) / عدم تأييد (-1) / سحب الصوت (0)، والسبب اختياري ولعدم التأييد فقط
 const voteSchema = z.object({
   vote: z.union([z.literal(1), z.literal(-1), z.literal(0)]),
@@ -80,4 +84,4 @@ const analyticsEventSchema = z.object({
   if (new Set(event.priorities.map(p => p.key)).size !== event.priorities.length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['priorities'], message: 'الأولويات المكررة غير مسموحة' });
 });
 
-module.exports = { phoneSchema, submissionSchema, reviewSchema, voteSchema, accountSchema, analyticsEventSchema };
+module.exports = { phoneSchema, submissionSchema, reviewSchema, specReportSchema, voteSchema, accountSchema, analyticsEventSchema };

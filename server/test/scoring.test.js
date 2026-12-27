@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { recommend, parsePriorities, rawScore, applyFilters, valuePicks, segmentOf, upgradeReport, searchPhones, trustScore } = require('../src/scoring');
-const { submissionSchema, reviewSchema, voteSchema } = require('../src/validation');
+const { recommend, parsePriorities, rawScore, applyFilters, valuePicks, segmentOf, upgradeReport, phoneAlternatives, searchPhones, trustScore } = require('../src/scoring');
+const { submissionSchema, reviewSchema, specReportSchema, voteSchema } = require('../src/validation');
 const example = require('../seed/example-submission.json');
 const seed = require('../seed/phones.json');
 
@@ -31,6 +31,18 @@ test('الميزانية سقف صارم', () => {
 test('تعادل أقل من 2% يفوز فيه الأرخص', () => {
   const r = top([mk({ name: 'غالي', price: 800, cpuScore: 81 }), mk({ name: 'رخيص', price: 300, cpuScore: 80 })], { p: 'cpu:5' });
   assert.strictEqual(r.results[0].phone.name, 'رخيص');
+});
+
+test('البدائل تقارب الهاتف أو تتفوق عليه ضمن حد السعر، وتستبعد الضعيف جداً', () => {
+  const target = mk({ id: 'target', price: 500, cpuScore: 60, cameraScore: 55, displayScore: 65 });
+  const close = mk({ id: 'close', name: 'قريب', price: 500, cpuScore: 60, cameraScore: 55, displayScore: 65 });
+  const better = mk({ id: 'better', name: 'أقوى', price: 575, cpuScore: 90, cameraScore: 85, displayScore: 90 });
+  const cheaper = mk({ id: 'cheaper', name: 'أوفر', price: 450, cpuScore: 60, cameraScore: 55, displayScore: 65 });
+  const weak = mk({ id: 'weak', price: 350, cpuScore: 10, cameraScore: 10, displayScore: 10 });
+  const overBudget = mk({ id: 'over', price: 576, cpuScore: 100, cameraScore: 100, displayScore: 100 });
+  const results = phoneAlternatives(target, [target, close, better, cheaper, weak, overBudget]);
+  assert.deepStrictEqual(results.map(x => x.phone.id).sort(), ['better', 'cheaper', 'close']);
+  assert.ok(results.every(x => x.phone.price <= target.price * 1.15));
 });
 
 test('القيمة مقابل السعر تكافئ الأوفر عند تقارب الجودة', () => {
@@ -76,6 +88,13 @@ test('التحقق: بيانات الأساس ومثال الإرسال صالح
   assert.strictEqual(submissionSchema.safeParse(bad).success, false);
   assert.strictEqual(submissionSchema.safeParse({ ...example, name: '<b>x</b>' }).success, false);
   assert.strictEqual(reviewSchema.safeParse({ text: 'قصير' }).success, false);
+});
+
+test('بلاغ المواصفة يقبل حقلاً معروفاً فقط', () => {
+  assert.strictEqual(specReportSchema.safeParse({ field: 'chip' }).success, true);
+  assert.strictEqual(specReportSchema.safeParse({ field: 'screen' }).success, true);
+  assert.strictEqual(specReportSchema.safeParse({ field: 'password' }).success, false);
+  assert.strictEqual(specReportSchema.safeParse({ field: 'chip', value: 'forged' }).success, false);
 });
 
 test('درجة خارج 0-100 لا تُقصّ إلى 100% بل تُعدّ لا بيانات، فلا يفسد الترتيب', () => {

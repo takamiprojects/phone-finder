@@ -1,10 +1,10 @@
 const crypto = require('crypto');
 const router = require('express').Router();
-const { Phone, Review, Vote } = require('../models');
-const { submissionSchema, reviewSchema, voteSchema, analyticsEventSchema } = require('../validation');
+const { Phone, Review, SpecReport, Vote } = require('../models');
+const { submissionSchema, reviewSchema, specReportSchema, voteSchema, analyticsEventSchema } = require('../validation');
 const { ah, validate, checkId } = require('../util');
-const { submitLimiter, reviewLimiter, voteLimiter } = require('../limits');
-const { CRITERIA, CRITERIA_LIST, parsePriorities, recommend, describe, applyFilters, valuePicks, segmentOf, SEGMENTS, upgradeReport, searchPhones, SORTS, trustScore, MIN_VOTES } = require('../scoring');
+const { submitLimiter, reviewLimiter, reportLimiter, voteLimiter } = require('../limits');
+const { CRITERIA, CRITERIA_LIST, parsePriorities, recommend, describe, applyFilters, valuePicks, segmentOf, SEGMENTS, upgradeReport, phoneAlternatives, searchPhones, SORTS, trustScore, MIN_VOTES } = require('../scoring');
 const { increment, recordEvent } = require('../analytics');
 
 router.param('id', checkId);
@@ -88,7 +88,8 @@ router.get('/recommend', ah(async (req, res) => {
 }));
 
 router.get('/phones/:id', ah(async (req, res) => {
-  const me = (await loadApproved()).find(x => x.id === req.params.id);
+  const allPhones = await loadApproved();
+  const me = allPhones.find(x => x.id === req.params.id);
   if (!me) return res.status(404).json({ error: 'الهاتف غير موجود' });
   if (req.get('X-Analytics-Consent') === '1') {
     increment('view', me.id).catch(error => console.error('تعذّر تسجيل إحصائية مشاهدة الهاتف:', error));
@@ -98,7 +99,7 @@ router.get('/phones/:id', ah(async (req, res) => {
   const mine = voter ? await Vote.findOne({ phone: req.params.id, voter }).lean() : null;
   const downs = await Vote.find({ phone: req.params.id, vote: -1, reason: { $exists: true } }).select('reason -_id').limit(5000).lean();
   const reasons = {}; downs.forEach(d => { reasons[d.reason] = (reasons[d.reason] || 0) + 1; });
-  res.json({ ...me, reviews, reasons, myVote: mine ? mine.vote : 0, myReason: (mine && mine.reason) || null });
+  res.json({ ...me, alternatives: phoneAlternatives(me, allPhones), reviews, reasons, myVote: mine ? mine.vote : 0, myReason: (mine && mine.reason) || null });
 }));
 
 // بصمة الجهاز: معرّف عشوائي يولّده المتصفح ويحفظه محلياً (X-Device)، ولا نخزّن منه إلا بصمة HMAC.
@@ -141,6 +142,32 @@ router.post('/phones/:id/reviews', reviewLimiter, (req, res, next) => {
   try { review = await Review.create({ phone: p._id, voter, ...req.body }); }
   catch (e) { if (e.code === 11000) return res.status(409).json({ error: 'سبق أن كتبت تعليقاً على هذا الهاتف من هذا الجهاز' }); throw e; }
   res.status(201).json({ review: { name: review.name, text: review.text, createdAt: review.createdAt } });
+}));
+
+const SPEC_LABELS = {
+  chip: 'المعالج',
+  ram: 'الرام',
+  storage: 'التخزين',
+  battery: 'البطارية',
+  charging: 'الشحن السلكي',
+  screen: 'الشاشة',
+  cameras: 'الكاميرات',
+  weight: 'الوزن',
+  updateYears: 'مدة التحديثات'
+};
+
+router.post('/phones/:id/reports', reportLimiter, validate(specReportSchema), ah(async (req, res) => {
+  const phone = await Phone.findOne({ _id: req.params.id, status: 'approved' }).lean();
+  if (!phone) return res.status(404).json({ error: 'الهاتف غير موجود' });
+  const field = req.body.field;
+  const report = await SpecReport.create({
+    phone: phone._id,
+    phoneName: `${phone.brand} ${phone.name}`,
+    field,
+    label: SPEC_LABELS[field],
+    value: String(phone[field] == null ? 'غير محدد' : phone[field])
+  });
+  res.status(201).json({ id: String(report._id), message: 'شكراً لك، وصل بلاغك وسيراجعه الأدمن' });
 }));
 
 router.post('/submissions', submitLimiter, validate(submissionSchema), ah(async (req, res) => {

@@ -14,7 +14,7 @@ const errMsg = e => {
 };
 const fmtDate = d => new Date(d).toLocaleDateString('en-GB');
 
-const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['admins', 'المشرفون'], ['sessions', 'الجلسات']];
+const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reports', 'بلاغات المواصفات'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['admins', 'المشرفون'], ['sessions', 'الجلسات']];
 const ST = { pending: ['قيد المراجعة', 'warn'], approved: ['مقبول', 'ok'], rejected: ['مرفوض', 'bad'] };
 const SCORES = ['cpuScore', 'cameraScore', 'displayScore'];
 const GROUPS = [
@@ -82,7 +82,7 @@ $('#loginForm').addEventListener('submit', async e => {
 /* التنقل والإحصاءات */
 function chrome() {
   const nav = TABS.filter(([k]) => adminRole === 'owner' || !['admins', 'sessions'].includes(k))
-    .map(([k, l]) => `<button class="nav" data-tab="${k}" aria-current="${k === tab}"><span>${l}</span>${['pending', 'approved', 'rejected'].includes(k) ? `<b>${counts[k] || 0}</b>` : ''}</button>`).join('');
+    .map(([k, l]) => `<button class="nav" data-tab="${k}" aria-current="${k === tab}"><span>${l}</span>${['pending', 'approved', 'rejected'].includes(k) ? `<b>${counts[k] || 0}</b>` : k === 'reports' && counts.reports ? `<b>${counts.reports}</b>` : ''}</button>`).join('');
   $('#navSide').innerHTML = nav; $('#navTop').innerHTML = nav;
   $('#title').textContent = TABS.find(t => t[0] === tab)[1];
   $('#stats').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
@@ -100,9 +100,10 @@ async function load() {
   try {
     if (tab === 'analytics') {
       analyticsData = (await api.get('/analytics', { params: { days: analyticsDays } })).data;
-    } else if (tab === 'reviews' || tab === 'audit') {
+    } else if (tab === 'reviews' || tab === 'audit' || tab === 'reports') {
       const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
       items = data.items; page = data.page; pages = data.pages;
+      if (tab === 'reports') counts.reports = data.pending;
     } else if (tab === 'admins' || tab === 'sessions') {
       const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
       items = data.items; page = data.page; pages = data.pages;
@@ -164,6 +165,18 @@ function draw() {
         <p class="my-2">${esc(r.text)}</p>
         <button class="btn btn-ghost btn-sm" data-delrev="${r._id}">حذف التعليق</button>
       </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد تعليقات تطابق البحث.</div>`;
+    return;
+  }
+  if (tab === 'reports') {
+    box.innerHTML = items.length ? `<div class="space-y-3">${items.map(r => `
+      <article class="card p-4">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0"><b><bdi>${esc(r.phoneName)}</bdi></b> <span class="hint">· ${fmtDate(r.createdAt)}</span></div>
+          <span class="tag ${r.status === 'resolved' ? 'ok' : 'warn'}">${r.status === 'resolved' ? 'تمت المراجعة' : 'جديد'}</span>
+        </div>
+        <p class="my-2"><b>${esc(r.label)}</b>: <bdi>${esc(r.value)}</bdi></p>
+        <div class="flex gap-2">${r.status === 'pending' ? `<button class="btn btn-sm" data-report-resolve="${r._id}">تمت المراجعة</button>` : ''}<button class="btn btn-bad btn-sm" data-report-delete="${r._id}">حذف البلاغ</button></div>
+      </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد بلاغات تطابق البحث.</div>`;
     return;
   }
   if (tab === 'admins') {
@@ -403,6 +416,17 @@ document.addEventListener('click', async e => {
   if ((x = g('[data-reset-votes]'))) { if (await confirmBox('تصفير كل أصوات هذا الهاتف؟ لا يمكن التراجع.', 'تصفير')) run(() => api.delete(`/phones/${x.dataset.resetVotes}/votes`), 'تم تصفير الأصوات'); return; }
   if ((x = g('[data-del]'))) { if (await confirmBox('حذف هذا الهاتف وكل تعليقاته نهائياً؟', 'حذف')) { selected.delete(x.dataset.del); run(() => api.delete(`/phones/${x.dataset.del}`), 'تم الحذف'); } return; }
   if ((x = g('[data-delrev]'))) { if (await confirmBox('حذف هذا التعليق؟', 'حذف')) { try { await api.delete(`/reviews/${x.dataset.delrev}`); toast('تم حذف التعليق'); load(); } catch (er) { toast(errMsg(er), false); } } }
+  if ((x = g('[data-report-resolve]'))) {
+    try { await api.patch(`/reports/${x.dataset.reportResolve}/resolve`); toast('تم تحديث حالة البلاغ'); load(); }
+    catch (er) { toast(errMsg(er), false); }
+    return;
+  }
+  if ((x = g('[data-report-delete]'))) {
+    if (await confirmBox('حذف هذا البلاغ نهائياً؟', 'حذف البلاغ')) {
+      try { await api.delete(`/reports/${x.dataset.reportDelete}`); toast('تم حذف البلاغ'); load(); }
+      catch (er) { toast(errMsg(er), false); }
+    }
+  }
 });
 document.addEventListener('change', e => {
   if (e.target.matches('#analyticsDays')) {

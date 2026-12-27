@@ -3,7 +3,7 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const z = require('zod');
-const { Phone, Review, Vote, Admin, AdminSession, AuditLog } = require('../models');
+const { Phone, Review, SpecReport, Vote, Admin, AdminSession, AuditLog } = require('../models');
 const { phoneSchema, submissionSchema, accountSchema } = require('../validation');
 const { ah, validate, checkId, badScoreQuery } = require('../util');
 const { loginLimiter } = require('../limits');
@@ -94,6 +94,7 @@ router.get('/phones', ah(async (req, res) => {
   const items = await Phone.find(filter).sort(sortBy).skip((page - 1) * pager.pageSize).limit(pager.pageSize).lean();
   const names = ['pending', 'approved', 'rejected'];
   const counts = Object.fromEntries(await Promise.all(names.map(async k => [k, await Phone.countDocuments({ status: k })])));
+  counts.reports = await SpecReport.countDocuments({ status: 'pending' });
   counts.badScores = await Phone.countDocuments(badScoreQuery);
   counts.stale = (await Phone.find({ status: 'approved' }).select('priceAsOf evidence').lean()).filter(isStale).length;
   res.json({ items, counts, page, pageSize: pager.pageSize, pages, total });
@@ -318,6 +319,31 @@ router.get('/reviews', ah(async (req, res) => {
   const page = Math.min(pager.page, Math.max(1, pages));
   const items = await Review.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pager.pageSize).limit(pager.pageSize).populate('phone', 'name brand').lean();
   res.json({ items, page, pageSize: pager.pageSize, pages, total });
+}));
+
+router.get('/reports', ah(async (req, res) => {
+  const search = searchRegex(req.query.q), filter = {};
+  if (search) filter.$or = [{ phoneName: search }, { label: search }, { value: search }];
+  const total = await SpecReport.countDocuments(filter);
+  const pager = pagination(req.query), pages = Math.ceil(total / pager.pageSize);
+  const page = Math.min(pager.page, Math.max(1, pages));
+  const items = await SpecReport.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pager.pageSize).limit(pager.pageSize).lean();
+  const pending = await SpecReport.countDocuments({ status: 'pending' });
+  res.json({ items, pending, page, pageSize: pager.pageSize, pages, total });
+}));
+
+router.patch('/reports/:id/resolve', ah(async (req, res) => {
+  const report = await SpecReport.findByIdAndUpdate(req.params.id, { status: 'resolved' }, { new: true });
+  if (!report) return res.status(404).json({ error: 'البلاغ غير موجود' });
+  audit(req, 'مراجعة بلاغ مواصفة', report.phoneName, `${report.label}: ${report.value}`);
+  res.json(report);
+}));
+
+router.delete('/reports/:id', ah(async (req, res) => {
+  const report = await SpecReport.findByIdAndDelete(req.params.id);
+  if (!report) return res.status(404).json({ error: 'البلاغ غير موجود' });
+  audit(req, 'حذف بلاغ مواصفة', report.phoneName, `${report.label}: ${report.value}`);
+  res.json({ ok: true });
 }));
 
 router.delete('/reviews/:id', ah(async (req, res) => {
