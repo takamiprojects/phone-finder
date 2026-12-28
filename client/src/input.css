@@ -135,11 +135,35 @@ details.how[open] summary{margin-bottom:8px}
 .skel{background:var(--track);border-color:transparent;animation:pulse 1.2s ease-in-out infinite}
 @keyframes pulse{0%,100%{opacity:.5}50%{opacity:1}}
 .cmpbar{position:fixed;z-index:30;inset-inline:12px;bottom:calc(12px + env(safe-area-inset-bottom));max-width:520px;margin-inline:auto;padding:10px 12px;display:flex;align-items:center;gap:10px;box-shadow:0 8px 28px rgba(11,18,32,.28)}
+.panel.ad-support-panel{inset:50% auto auto 50%;width:min(600px,calc(100vw - 32px));height:auto;max-height:min(86vh,760px);transform:translate(-50%,-50%);border-radius:22px;box-shadow:0 24px 80px rgba(0,0,0,.32)}
+.panel.ad-support-panel>.sticky{position:sticky;z-index:2;top:0;padding:16px 20px;border-bottom:1px solid var(--line);background:var(--surface)!important}
+.ad-support-content{padding-inline:22px;padding-block-end:22px}
+.ad-support-fab{position:fixed;z-index:35;inset-inline-start:20px;bottom:calc(20px + env(safe-area-inset-bottom));display:inline-flex;align-items:center;gap:9px;min-height:48px;padding:0 16px;border-radius:999px;box-shadow:0 8px 24px rgba(11,18,32,.22)}
+.ad-unavailable{display:grid;justify-items:start;gap:10px;padding:20px}
+.ad-unavailable .hint{margin:0}
+.desktop-ad-slot{display:grid;gap:12px;min-height:170px;padding:16px}
+.desktop-ad-slot .tag{justify-self:start}
+@media(max-width:767px){.ad-support-fab,.desktop-ad-slot{display:none}}
+@media(max-width:640px){.panel.ad-support-panel{width:calc(100vw - 24px);max-height:calc(100dvh - 24px);border-radius:18px}.ad-support-content{padding-inline:16px;padding-block-end:16px}.ad-choice,.ad-format-choice{padding:12px}.ad-choice-icon{width:40px;height:40px}}
 .cmp{border-collapse:separate;border-spacing:0;min-width:100%}
 .cmp th,.cmp td{padding:12px 14px;border-bottom:1px solid var(--line);text-align:start;vertical-align:top;min-width:130px}
 .cmp tr:last-child td{border-bottom:0}
 .cmp th:first-child,.cmp td:first-child{position:sticky;inset-inline-start:0;background:var(--surface);min-width:96px;color:var(--mute);font-size:14px;font-weight:400}
 .cmp td.best{background:var(--soft);color:var(--acc);font-weight:700}
+.cmp-phone-grid{display:none}
+.cmp-phone-card{min-width:0;padding:14px}
+.cmp-phone-head{display:flex;align-items:center;gap:10px;padding-bottom:12px;border-bottom:1px solid var(--line)}
+.cmp-phone-head .tile{width:42px;height:42px}
+.cmp-phone-head .tag{flex:none;font-size:11px}
+.cmp-phone-price{display:block;margin-top:3px;font-size:18px;font-weight:700}
+.cmp-phone-specs{display:grid;gap:5px;margin-top:10px}
+.cmp-phone-spec{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;min-width:0;padding:8px 9px;border-radius:10px}
+.cmp-phone-spec.best{background:var(--soft);color:var(--acc)}
+.cmp-phone-label{flex:none;color:var(--mute);font-size:13px}
+.cmp-phone-value{min-width:0;text-align:end;overflow-wrap:anywhere;font-size:14px;font-weight:500;line-height:1.5}
+.cmp-phone-best{display:inline-block;margin-inline-start:5px;padding:1px 6px;border-radius:99px;background:var(--surface);font-size:10px;white-space:nowrap}
+@media(min-width:1024px){.panel.cmp-panel{width:min(960px,calc(100vw - 32px))}}
+@media(max-width:700px){.cmp-phone-grid{display:grid;gap:12px}.cmp-table-wrap{display:none}}
 .toast{position:fixed;z-index:60;inset-inline:16px;bottom:calc(84px + env(safe-area-inset-bottom));margin-inline:auto;max-width:420px;padding:12px 18px;border-radius:var(--r-sm);background:var(--ink);color:var(--bg);text-align:center;animation:fade .2s ease;word-break:break-all}
 
 /* بطاقات "أفضل قيمة مقابل السعر": خلفية مظلّلة بلون الرتبة + شريط علوي بشعارها + شعار كبير باهت + شارة وأيقونة مصمتتان.

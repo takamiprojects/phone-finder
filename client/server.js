@@ -37,9 +37,13 @@ app.disable('x-powered-by');
 app.use(helmet({
   contentSecurityPolicy: {
     directives: {
-      defaultSrc: ["'self'"], scriptSrc: ["'self'"],
+      defaultSrc: ["'self'"],
+      scriptSrc: ["'self'", 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
       styleSrc: ["'self'", 'https://fonts.googleapis.com'], styleSrcAttr: ["'unsafe-inline'"],
-      fontSrc: ['https://fonts.gstatic.com'], connectSrc: ["'self'", API_URL], imgSrc: ["'self'", 'data:'],
+      fontSrc: ['https://fonts.gstatic.com'],
+      connectSrc: ["'self'", API_URL, 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net', 'https://ep1.adtrafficquality.google'],
+      imgSrc: ["'self'", 'data:', 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
+      frameSrc: ["'self'", 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
       upgradeInsecureRequests: null
     }
   }

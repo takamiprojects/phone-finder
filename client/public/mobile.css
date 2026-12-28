@@ -113,6 +113,7 @@
 .mobile-filters {
   position: static;
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
 .mobile-version .card {
@@ -209,6 +210,16 @@
   padding-inline: 5px;
   font-size: 12px;
 }
+.mobile-ad-unavailable {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 16px;
+}
+.mobile-ad-unavailable .hint {
+  margin-top: 3px;
+}
 .mobile-web-version {
   margin-top: 16px;
   text-align: center;
@@ -275,6 +286,14 @@
   border: 1px solid var(--line);
   border-radius: 22px 22px 0 0;
   box-shadow: 0 -10px 40px rgba(11, 18, 32, .16);
+}
+.mobile-version .panel.ad-support-panel {
+  inset: auto 12px calc(12px + env(safe-area-inset-bottom));
+  width: auto;
+  height: auto;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-top));
+  transform: none;
+  border-radius: 22px;
 }
 .mobile-version #sheet {
   z-index: 50;

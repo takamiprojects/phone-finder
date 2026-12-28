@@ -73,6 +73,7 @@ let AUTH_USER = '';
 let IS_SUPPORTER = false;
 let SUPPORTER_EXPIRES_AT = null;
 const supporterActive = () => IS_SUPPORTER && Date.parse(SUPPORTER_EXPIRES_AT || '') > Date.now();
+const comparisonLimit = () => supporterActive() ? 5 : 3;
 let FAVORITES = new Set();
 let FAVORITE_PHONES = [];
 let ALLOW_SUBMISSIONS = true;
@@ -282,8 +283,8 @@ async function fetchResults() {
 }
 
 /* نافذة الهاتف */
-const sheet = html => { $('#sb').innerHTML = html; $('#sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden'; $('#sb').scrollTop = 0; };
-const hideSheet = () => { $('#sheet').classList.add('hidden'); document.body.style.overflow = ''; document.title = HOME_TITLE; };
+const sheet = html => { $('#sb').classList.remove('cmp-panel', 'ad-support-panel'); $('#sb').innerHTML = html; $('#sheet').classList.remove('hidden'); document.body.style.overflow = 'hidden'; $('#sb').scrollTop = 0; };
+const hideSheet = () => { $('#sheet').classList.add('hidden'); $('#sb').classList.remove('cmp-panel', 'ad-support-panel'); document.body.style.overflow = ''; document.title = HOME_TITLE; };
 const close = () => { hideSheet(); if (phoneId()) history.pushState(null, '', '/#' + encodeState()); };
 window.addEventListener('popstate', () => { const id = phoneId(); if (id) open(id, { noPush: true }); else hideSheet(); });
 const head = t => `<div class="sticky top-0 flex items-center justify-between px-4 py-3" style="background:var(--bg)"><h2 class="h2">${t}</h2><button class="ib" data-close aria-label="إغلاق">✕</button></div>`;
@@ -810,6 +811,17 @@ function donationSheet() {
   </div>`);
 }
 
+function adSupportSheet() {
+  sheet(head('إعلانات الدعم') + `<div class="ad-support-content px-4 pb-8">
+    <section class="card ad-unavailable" role="status">
+      <span class="tag warn">غير متاحة حاليًا</span>
+      <h3 class="h2">إعلانات الدعم متوقفة مؤقتًا</h3>
+      <p class="hint">سنعلن هنا عند توفر إعلانات مناسبة. لن تُحتسب أي مشاهدات أو تُفتح مزايا عبر الإعلانات الآن.</p>
+    </section>
+  </div>`);
+  $('#sb').classList.add('ad-support-panel');
+}
+
 /* الأحداث */
 document.addEventListener('click', async e => {
   const g = s => e.target.closest(s); let x;
@@ -829,6 +841,7 @@ document.addEventListener('click', async e => {
   }
   if ((x = g('[data-send]'))) return send(x.dataset.send);
   if (g('[data-sug]')) return sendSug();
+  if (g('[data-ad-support]')) return adSupportSheet();
   if (g('[data-donate]')) return donationSheet();
   if ((x = g('[data-feedback]'))) return feedbackSheet(x.dataset.feedback);
   if (g('[data-suggest]')) return suggest();
@@ -868,7 +881,16 @@ const CMP_ROWS = [
   ['الكاميرات', p => p.cameras, null]
 ];
 function cmpBar() {
+  const desktopActions = $('#desktopCmpActions');
+  if (desktopActions) {
+    desktopActions.classList.toggle('hidden', !CMP.length);
+    const compareButton = desktopActions.querySelector('[data-cmp-open]');
+    compareButton.textContent = `قارن (${CMP.length})`;
+    compareButton.disabled = CMP.length < 2;
+    return;
+  }
   const bar = $('#cmpbar');
+  if (!bar) return;
   bar.classList.toggle('hidden', !CMP.length);
   bar.innerHTML = `<span class="flex-1 font-medium">${CMP.length < 2 ? 'اختر هاتفاً آخر للمقارنة' : `${CMP.length} هواتف للمقارنة`}</span>
     <button class="btn btn-ghost btn-sm" data-cmp-clear>مسح</button><button class="btn btn-sm" data-cmp-open ${CMP.length < 2 ? 'disabled' : ''}>قارن</button>`;
@@ -876,7 +898,7 @@ function cmpBar() {
 function toggleCmp(id) {
   const i = CMP.indexOf(id);
   if (i >= 0) CMP.splice(i, 1);
-  else if (CMP.length >= (supporterActive() ? 5 : 3)) return toast(`يمكن مقارنة ${supporterActive() ? 5 : 3} هواتف كحد أقصى`);
+  else if (CMP.length >= comparisonLimit()) return toast(`يمكن مقارنة ${comparisonLimit()} هواتف كحد أقصى`);
   else CMP.push(id);
   document.querySelectorAll('[data-cmp]').forEach(b => b.setAttribute('aria-pressed', CMP.includes(b.dataset.cmp)));
   cmpBar();
@@ -886,20 +908,33 @@ function openCmp() {
   if (ps.length < 2) return;
   trackAnalytics('comparison', ps.map(p => p.id));
   const wins = ps.map(() => []);
-  const rows = CMP_ROWS.map(([label, show, key]) => {
+  const compareRows = CMP_ROWS.map(([label, show, key]) => {
     let best = [];
     if (key) {
       const v = ps.map(key), ok = v.filter(x => x != null), m = Math.max(...ok);
       if (ok.length >= 2 && ok.some(x => x !== m)) best = v.map((x, i) => (x === m ? i : -1)).filter(i => i >= 0);
     }
     best.forEach(i => wins[i].push(label));
-    return `<tr><td>${label}</td>${ps.map((p, i) => `<td class="${best.includes(i) ? 'best' : ''}">${show(p)}</td>`).join('')}</tr>`;
-  }).join('');
+    return { label, show, best };
+  });
+  const phoneRows = compareRows.filter(row => row.label !== 'السعر');
+  const rows = compareRows.map(({ label, show, best }) =>
+    `<tr><td>${label}</td>${ps.map((p, i) => `<td class="${best.includes(i) ? 'best' : ''}">${show(p)}</td>`).join('')}</tr>`
+  ).join('');
   const sum = ps.map((p, i) => wins[i].length ? `<p><b><bdi>${p.name}</bdi></b> أفضل في: ${wins[i].join('، ')}.</p>` : '').join('');
+  const cards = ps.map((p, i) => `<article class="card cmp-phone-card">
+    <header class="cmp-phone-head">${tile(p)}<div class="min-w-0 flex-1"><span class="hint">${p.brand} · ${p.year}</span><h3 class="h2"><bdi>${p.name}</bdi></h3><strong class="cmp-phone-price ltr">${money(p.price)}</strong></div>
+      ${wins[i].length ? `<span class="tag ok">الأفضل في ${wins[i].length} معايير</span>` : '<span class="tag">منافس</span>'}</header>
+    <div class="cmp-phone-specs">${phoneRows.map(({ label, show, best }) => `<div class="cmp-phone-spec ${best.includes(i) ? 'best' : ''}">
+      <span class="cmp-phone-label">${label}</span><div class="cmp-phone-value">${show(p)}${best.includes(i) ? '<span class="cmp-phone-best">الأفضل</span>' : ''}</div>
+    </div>`).join('')}</div>
+  </article>`).join('');
   sheet(head('مقارنة الهواتف') + `<div class="px-4 pb-10 space-y-4">
     <div class="card p-4 space-y-2 leading-7">${sum || '<p>الهواتف متقاربة جداً في الأرقام.</p>'}</div>
-    <div class="card overflow-x-auto"><table class="cmp"><thead><tr><th></th>${ps.map(p => `<th><div class="flex items-center gap-2">${tile(p)}<b><bdi>${p.name}</bdi></b></div>${p.valueTier ? `<div class="mt-2">${tierBadge(p)}</div>` : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
+    <div class="cmp-phone-grid">${cards}</div>
+    <div class="card overflow-x-auto cmp-table-wrap"><table class="cmp"><thead><tr><th></th>${ps.map(p => `<th><div class="flex items-center gap-2">${tile(p)}<b><bdi>${p.name}</bdi></b></div>${p.valueTier ? `<div class="mt-2">${tierBadge(p)}</div>` : ''}</th>`).join('')}</tr></thead><tbody>${rows}</tbody></table></div>
     <p class="hint">الخلية الملوّنة هي الأفضل في ذلك الصف. درجات المعالج والكاميرا والشاشة تقديرية ما لم يظهر لها مصدر في صفحة الهاتف.</p></div>`);
+  $('#sb').classList.add('cmp-panel');
 }
 
 /* الوضع الداكن والأحداث الجديدة */
@@ -1242,8 +1277,22 @@ document.addEventListener('click', e => {
 });
 
 const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<div class="card skel" style="height:72px"></div>'.repeat(3);
+function initializeDesktopAd() {
+  const slot = $('.desktop-ad-slot .adsbygoogle');
+  if (!slot || !window.matchMedia('(min-width: 768px)').matches || !slot.getClientRects().length || slot.dataset.adInitialized) return;
+  slot.dataset.adInitialized = 'true';
+  if (!$('script[src^="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js"]')) {
+    const script = document.createElement('script');
+    script.async = true;
+    script.src = `https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=${encodeURIComponent(slot.dataset.adClient)}`;
+    script.crossOrigin = 'anonymous';
+    script.addEventListener('error', () => console.error('تعذّر تحميل مكتبة إعلانات Google AdSense.'));
+    document.head.append(script);
+  }
+  (window.adsbygoogle = window.adsbygoogle || []).push({});
+}
 (async function init() {
-  chips(); profiles(); themeLabel(); showAnalyticsConsent(); $('#results').innerHTML = skeleton();
+  chips(); profiles(); themeLabel(); showAnalyticsConsent(); $('#results').innerHTML = skeleton(); initializeDesktopAd();
   try {
     const { data } = await api.get('/settings');
     ALLOW_SUBMISSIONS = data.allowSubmissions;
@@ -1267,6 +1316,6 @@ const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<
   S.brands = S.brands.filter(b => BRANDS.includes(b));
   if (Object.keys(RATES).length > 1) { $('#cur').innerHTML = Object.keys(RATES).map(c => `<option>${c}</option>`).join(''); $('#cur').classList.remove('hidden'); }
   try { await loadAccount(); } catch (e) { toast(`تعذّر تحميل الحساب: ${errMsg(e)}`); }
-  syncControls(); chips(); picks(); results();
+  syncControls(); chips(); picks(); results(); cmpBar();
   const pid = phoneId(); if (pid) open(pid, { noPush: true });
 })();
