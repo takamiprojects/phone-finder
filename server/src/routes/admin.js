@@ -3,13 +3,15 @@ const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
 const crypto = require('crypto');
 const z = require('zod');
-const { Phone, Review, SpecReport, Vote, Admin, AdminSession, AuditLog } = require('../models');
+const { Phone, Review, SpecReport, Feedback, Vote, Admin, AdminSession, AuditLog, SiteSettings, User, PriceWatch, PhonePriceHistory } = require('../models');
 const { phoneSchema, submissionSchema, accountSchema } = require('../validation');
 const { ah, validate, checkId, badScoreQuery } = require('../util');
 const { loginLimiter } = require('../limits');
 const { requireAdmin, requireOwner } = require('../auth');
 const { pagination, searchRegex, csvCell } = require('../admin-tools');
 const { summary: analyticsSummary } = require('../analytics');
+const { notifyNewPhones, notifyPriceDrop, notifyPriceTarget, tryNotify } = require('../notifications');
+const { tryRecordPhonePrice } = require('../price-history');
 
 router.param('id', checkId);
 
@@ -26,6 +28,8 @@ const isStale = p => { const d = lastVerified(p); return !d || (Date.now() - new
 const DUMMY = bcrypt.hashSync('dummy-password', 10); // لتقليل الفرق الزمني عند اسم مستخدم غير موجود
 const adminCreateSchema = accountSchema.extend({ role: z.enum(['owner', 'editor']) });
 const adminRoleSchema = z.object({ role: z.enum(['owner', 'editor']) });
+const siteSettingsSchema = z.object({ allowSubmissions: z.boolean() }).strict();
+const supporterStatusSchema = z.object({ active: z.boolean() }).strict();
 
 router.post('/login', loginLimiter, ah(async (req, res) => {
   const { username, password } = req.body || {};
@@ -44,6 +48,21 @@ router.post('/login', loginLimiter, ah(async (req, res) => {
 
 router.use(requireAdmin);
 
+router.get('/settings', requireOwner, ah(async (req, res) => {
+  const settings = await SiteSettings.findOne({ key: 'global' }).select('allowSubmissions').lean();
+  res.json({ allowSubmissions: settings ? settings.allowSubmissions : true });
+}));
+
+router.patch('/settings', requireOwner, validate(siteSettingsSchema), ah(async (req, res) => {
+  const settings = await SiteSettings.findOneAndUpdate(
+    { key: 'global' },
+    { $set: { allowSubmissions: req.body.allowSubmissions } },
+    { new: true, upsert: true, setDefaultsOnInsert: true, runValidators: true }
+  ).select('allowSubmissions').lean();
+  audit(req, 'إعداد الموقع', '', settings.allowSubmissions ? 'تفعيل اقتراح الهواتف' : 'إيقاف اقتراح الهواتف');
+  res.json({ allowSubmissions: settings.allowSubmissions });
+}));
+
 const incomplete = p => {
   const m = ['cpuScore', 'cameraScore', 'displayScore', 'priceAsOf'].filter(k => p[k] == null);
   if (!p.evidence || !p.evidence.length) m.push('evidence');
@@ -54,19 +73,25 @@ const incomplete = p => {
 router.post('/phones/import', ah(async (req, res) => {
   const list = req.body && req.body.phones;
   if (!Array.isArray(list) || !list.length || list.length > 100) return res.status(400).json({ error: 'أرسل مصفوفة phones من 1 إلى 100 هاتف' });
-  const report = []; let created = 0, approved = 0;
+  const report = [], approvedPhones = []; let created = 0, approved = 0;
   for (const [i, item] of list.entries()) {
     const r = submissionSchema.safeParse(item);
     if (!r.success) { report.push({ index: i, ok: false, error: r.error.issues.slice(0, 3).map(x => `${x.path.join('.')}: ${x.message}`).join(' | ') }); continue; }
     const ok = req.body.approve === true && incomplete(r.data).length === 0;
     try {
-      await Phone.create({ ...r.data, status: ok ? 'approved' : 'pending', source: 'submission' });
+      const phone = await Phone.create({ ...r.data, status: ok ? 'approved' : 'pending', source: 'submission' });
       created++; if (ok) approved++;
+      if (ok) approvedPhones.push(phone);
       report.push({ index: i, ok: true, status: ok ? 'approved' : 'pending' });
     } catch (e) { report.push({ index: i, ok: false, error: e.code === 11000 ? 'مكرر (الشركة + الاسم + السنة)' : 'خطأ في الحفظ' }); }
   }
   audit(req, 'استيراد', '', `أُنشئ ${created} · مقبول ${approved} · فشل ${list.length - created}`);
-  res.json({ created, approved, failed: list.length - created, report });
+  const historyWarnings = await Promise.all(approvedPhones.map(phone => tryRecordPhonePrice(phone)));
+  const historyWarning = historyWarnings.filter(Boolean).join(' ');
+  const notificationWarning = approvedPhones.length
+    ? await tryNotify(() => notifyNewPhones(approvedPhones))
+    : '';
+  res.json({ created, approved, failed: list.length - created, report, notificationWarning: [historyWarning, notificationWarning].filter(Boolean).join(' ') });
 }));
 
 router.get('/phones', ah(async (req, res) => {
@@ -106,22 +131,36 @@ router.post('/phones', validate(phoneSchema), ah(async (req, res) => {
   const missing = missingFor(p);
   if (req.query.approve === '1' && !missing.length) p.status = 'approved';
   await p.save();
-  res.status(201).json({ id: String(p._id), status: p.status, missing });
+  const historyWarning = p.status === 'approved' ? await tryRecordPhonePrice(p) : '';
+  const notificationWarning = p.status === 'approved'
+    ? await tryNotify(() => notifyNewPhones([p]))
+    : '';
+  res.status(201).json({ id: String(p._id), status: p.status, missing, notificationWarning: [historyWarning, notificationWarning].filter(Boolean).join(' ') });
 }));
 
 // تعديل البيانات (مع نفس التحقق المستخدم للطلبات)
 router.put('/phones/:id', validate(phoneSchema), ah(async (req, res) => {
   const p = await Phone.findById(req.params.id);
   if (!p) return res.status(404).json({ error: 'غير موجود' });
+  const oldPrice = p.price;
+  const wasApproved = p.status === 'approved';
   p.set(req.body);
   await p.save();
   audit(req, 'تعديل', p.name);
-  res.json(p);
+  const historyWarning = wasApproved && p.price !== oldPrice ? await tryRecordPhonePrice(p) : '';
+  const notificationWarning = wasApproved && p.price < oldPrice
+    ? await tryNotify(async () => {
+      await notifyPriceDrop(p, oldPrice);
+      await notifyPriceTarget(p, oldPrice);
+    })
+    : '';
+  res.json({ ...p.toObject(), notificationWarning: [historyWarning, notificationWarning].filter(Boolean).join(' ') });
 }));
 
 router.patch('/phones/:id/approve', ah(async (req, res) => {
   const p = await Phone.findById(req.params.id);
   if (!p) return res.status(404).json({ error: 'غير موجود' });
+  const newlyApproved = p.status !== 'approved';
   const missing = missingFor(p);
   if (missing.length) {
     return res.status(400).json({ error: 'incomplete', details: missing.map(f => ({ field: f, message: f === 'evidence' ? 'أضف مصدراً واحداً على الأقل' : 'مطلوب قبل القبول' })) });
@@ -130,7 +169,11 @@ router.patch('/phones/:id/approve', ah(async (req, res) => {
   p.rejectReason = undefined;
   await p.save();
   audit(req, 'قبول', p.name);
-  res.json(p);
+  const historyWarning = newlyApproved ? await tryRecordPhonePrice(p) : '';
+  const notificationWarning = newlyApproved
+    ? await tryNotify(() => notifyNewPhones([p]))
+    : '';
+  res.json({ ...p.toObject(), notificationWarning: [historyWarning, notificationWarning].filter(Boolean).join(' ') });
 }));
 
 router.patch('/phones/:id/reject', ah(async (req, res) => {
@@ -146,6 +189,7 @@ router.delete('/phones/:id', ah(async (req, res) => {
   if (!p) return res.status(404).json({ error: 'غير موجود' });
   await Review.deleteMany({ phone: p._id });
   await Vote.deleteMany({ phone: p._id });
+  await Promise.all([PriceWatch.deleteMany({ phone: p._id }), PhonePriceHistory.deleteMany({ phone: p._id })]);
   audit(req, 'حذف', p.name);
   res.json({ ok: true });
 }));
@@ -156,7 +200,7 @@ router.post('/phones/bulk', ah(async (req, res) => {
     || ids.some(id => typeof id !== 'string' || !/^[a-f0-9]{24}$/i.test(id))) {
     return res.status(400).json({ error: 'أرسل إجراءً صالحاً ومعرّفات من 1 إلى 100 هاتف' });
   }
-  const updated = [], failed = [];
+  const updated = [], failed = [], newlyApproved = [];
   const reason = typeof req.body.reason === 'string' ? req.body.reason.trim().slice(0, 200) : '';
   for (const id of new Set(ids)) {
     const p = await Phone.findById(id);
@@ -164,6 +208,7 @@ router.post('/phones/bulk', ah(async (req, res) => {
     if (action === 'accept') {
       const missing = missingFor(p);
       if (missing.length) { failed.push({ id, error: `ينقصه: ${missing.join('، ')}` }); continue; }
+      if (p.status !== 'approved') newlyApproved.push(p);
       p.status = 'approved';
       p.rejectReason = undefined;
       await p.save();
@@ -177,11 +222,17 @@ router.post('/phones/bulk', ah(async (req, res) => {
       await Phone.deleteOne({ _id: p._id });
       await Review.deleteMany({ phone: p._id });
       await Vote.deleteMany({ phone: p._id });
+      await Promise.all([PriceWatch.deleteMany({ phone: p._id }), PhonePriceHistory.deleteMany({ phone: p._id })]);
       audit(req, 'حذف جماعي', p.name);
     }
     updated.push(id);
   }
-  res.json({ updated, failed });
+  const historyWarnings = await Promise.all(newlyApproved.map(phone => tryRecordPhonePrice(phone)));
+  const historyWarning = historyWarnings.filter(Boolean).join(' ');
+  const notificationWarning = newlyApproved.length
+    ? await tryNotify(() => notifyNewPhones(newlyApproved))
+    : '';
+  res.json({ updated, failed, notificationWarning: [historyWarning, notificationWarning].filter(Boolean).join(' ') });
 }));
 
 router.get('/export/phones', requireOwner, ah(async (req, res) => {
@@ -283,6 +334,33 @@ router.delete('/sessions/:id', requireOwner, ah(async (req, res) => {
   res.json({ ok: true, current: session.tokenId === req.admin.sid });
 }));
 
+router.get('/users', requireOwner, ah(async (req, res) => {
+  const search = searchRegex(req.query.q), filter = search ? { username: search } : {};
+  const total = await User.countDocuments(filter);
+  const pager = pagination(req.query), pages = Math.ceil(total / pager.pageSize);
+  const page = Math.min(pager.page, Math.max(1, pages));
+  const items = await User.find(filter).select('username supporterExpiresAt createdAt').sort({ username: 1 })
+    .skip((page - 1) * pager.pageSize).limit(pager.pageSize).lean();
+  res.json({
+    items: items.map(user => ({
+      ...user,
+      supporterActive: Boolean(user.supporterExpiresAt && user.supporterExpiresAt > new Date())
+    })),
+    page, pageSize: pager.pageSize, pages, total
+  });
+}));
+
+router.patch('/users/:id/supporter', requireOwner, validate(supporterStatusSchema), ah(async (req, res) => {
+  const supporterExpiresAt = req.body.active ? new Date(Date.now() + 365 * 24 * 60 * 60 * 1000) : null;
+  const user = await User.findByIdAndUpdate(req.params.id, { supporterExpiresAt }, {
+    new: true, runValidators: true
+  }).select('username supporterExpiresAt').lean();
+  if (!user) return res.status(404).json({ error: 'الحساب غير موجود' });
+  audit(req, req.body.active ? 'تفعيل حساب داعم' : 'إلغاء صفة داعم', user.username,
+    req.body.active ? 'تحقق الأدمن يدوياً من تبرع لا يقل عن 10 دولارات · صلاحية سنة' : '');
+  res.json({ username: user.username, supporterExpiresAt: user.supporterExpiresAt });
+}));
+
 router.get('/audit', ah(async (req, res) => {
   const filter = {}, search = searchRegex(req.query.q);
   if (search) filter.$or = [{ admin: search }, { action: search }, { name: search }, { detail: search }];
@@ -330,6 +408,31 @@ router.get('/reports', ah(async (req, res) => {
   const items = await SpecReport.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pager.pageSize).limit(pager.pageSize).lean();
   const pending = await SpecReport.countDocuments({ status: 'pending' });
   res.json({ items, pending, page, pageSize: pager.pageSize, pages, total });
+}));
+
+router.get('/feedback', ah(async (req, res) => {
+  const search = searchRegex(req.query.q), filter = {};
+  if (search) filter.$or = [{ username: search }, { text: search }];
+  const total = await Feedback.countDocuments(filter);
+  const pager = pagination(req.query), pages = Math.ceil(total / pager.pageSize);
+  const page = Math.min(pager.page, Math.max(1, pages));
+  const items = await Feedback.find(filter).sort({ createdAt: -1 }).skip((page - 1) * pager.pageSize).limit(pager.pageSize).lean();
+  const pending = await Feedback.countDocuments({ status: 'new' });
+  res.json({ items, pending, page, pageSize: pager.pageSize, pages, total });
+}));
+
+router.patch('/feedback/:id/resolve', ah(async (req, res) => {
+  const feedback = await Feedback.findByIdAndUpdate(req.params.id, { status: 'resolved' }, { new: true });
+  if (!feedback) return res.status(404).json({ error: 'المساهمة غير موجودة' });
+  audit(req, 'مراجعة مساهمة زائر', feedback.username, `${feedback.type}: ${feedback.text.slice(0, 100)}`);
+  res.json(feedback);
+}));
+
+router.delete('/feedback/:id', ah(async (req, res) => {
+  const feedback = await Feedback.findByIdAndDelete(req.params.id);
+  if (!feedback) return res.status(404).json({ error: 'المساهمة غير موجودة' });
+  audit(req, 'حذف مساهمة زائر', feedback.username, `${feedback.type}: ${feedback.text.slice(0, 100)}`);
+  res.json({ ok: true });
 }));
 
 router.patch('/reports/:id/resolve', ah(async (req, res) => {

@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const jwt = require('jsonwebtoken');
-const { accountSchema } = require('../src/validation');
+const { accountSchema, accountSettingsSchema, notificationPreferencesSchema, priceWatchSchema, userFeedbackSchema } = require('../src/validation');
 const { requireAdmin, requireOwner, requireUser } = require('../src/auth');
 
 test('الحساب: اسم مستخدم موحّد وكلمة مرور آمنة بلا بريد إلكتروني', () => {
@@ -12,6 +12,46 @@ test('الحساب: اسم مستخدم موحّد وكلمة مرور آمنة 
   assert.strictEqual(accountSchema.safeParse({ username: 'اسم مستخدم', password: '12345678' }).success, false);
   assert.strictEqual(accountSchema.safeParse({ username: 'valid_name', password: '1234567' }).success, false);
   assert.strictEqual(accountSchema.safeParse({ username: 'valid_name', password: 'é'.repeat(40) }).success, false);
+});
+
+test('إعدادات الحساب: بريد استعادة صالح وتغيير واحد على الأقل وكلمة مرور قوية', () => {
+  const valid = accountSettingsSchema.safeParse({
+    currentPassword: 'existing password',
+    username: '  My_Phone7 ',
+    recoveryEmail: '  USER@example.com '
+  });
+  assert.strictEqual(valid.success, true);
+  assert.deepStrictEqual(valid.data, {
+    currentPassword: 'existing password',
+    username: 'my_phone7',
+    recoveryEmail: 'user@example.com'
+  });
+  assert.strictEqual(accountSettingsSchema.safeParse({ currentPassword: 'current' }).success, false);
+  assert.strictEqual(accountSettingsSchema.safeParse({ currentPassword: 'current', recoveryEmail: 'not-an-email' }).success, false);
+  assert.strictEqual(accountSettingsSchema.safeParse({ currentPassword: 'current', newPassword: 'short' }).success, false);
+});
+
+test('تفضيلات الإشعارات تقبل الأنواع المدعومة فقط', () => {
+  assert.strictEqual(notificationPreferencesSchema.safeParse({ newPhones: true, priceDrops: false }).success, true);
+  assert.strictEqual(notificationPreferencesSchema.safeParse({ newPhones: true }).success, false);
+  assert.strictEqual(notificationPreferencesSchema.safeParse({ newPhones: true, priceDrops: false, security: false }).success, false);
+});
+
+test('سعر التنبيه المستهدف ضمن نطاق الأسعار ولا يقبل حقولاً إضافية', () => {
+  assert.strictEqual(priceWatchSchema.safeParse({ targetPrice: 50 }).success, true);
+  assert.strictEqual(priceWatchSchema.safeParse({ targetPrice: 5000 }).success, true);
+  assert.strictEqual(priceWatchSchema.safeParse({ targetPrice: 49 }).success, false);
+  assert.strictEqual(priceWatchSchema.safeParse({ targetPrice: 5001 }).success, false);
+  assert.strictEqual(priceWatchSchema.safeParse({ targetPrice: 200, phone: 'other' }).success, false);
+});
+
+test('مساهمات الزوار: تقبل الأفكار وبلاغات المشاكل بنص محدود دون حقول إضافية', () => {
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'idea', text: 'أضيفوا مقارنة بين الهواتف' }).success, true);
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'problem', text: 'زر البحث لا يعمل عند الضغط عليه' }).success, true);
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'unknown', text: 'رسالة صحيحة الطول' }).success, false);
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'idea', text: 'قصير' }).success, false);
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'idea', text: 'x'.repeat(1001) }).success, false);
+  assert.strictEqual(userFeedbackSchema.safeParse({ type: 'idea', text: 'اقتراح إضافة', extra: true }).success, false);
 });
 
 test('رمز المستخدم لا يمنح صلاحيات الأدمن، والمالك وحده يدير الحسابات', () => {

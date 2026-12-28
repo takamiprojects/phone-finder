@@ -64,6 +64,32 @@ const accountSchema = z.object({
     .refine(s => Buffer.byteLength(s, 'utf8') <= 72, 'كلمة المرور طويلة جداً')
 });
 
+const accountSettingsSchema = z.object({
+  currentPassword: z.string().min(1).max(64),
+  username: accountSchema.shape.username.optional(),
+  recoveryEmail: z.union([
+    z.string().trim().email('أدخل بريداً إلكترونياً صالحاً').max(254).transform(s => s.toLowerCase()),
+    z.literal('')
+  ]).optional(),
+  newPassword: accountSchema.shape.password.optional()
+}).strict().refine(data =>
+  data.username !== undefined || data.recoveryEmail !== undefined || data.newPassword !== undefined,
+{ message: 'أدخل إعداداً واحداً على الأقل لتغييره' });
+
+const notificationPreferencesSchema = z.object({
+  newPhones: z.boolean(),
+  priceDrops: z.boolean()
+}).strict();
+
+const priceWatchSchema = z.object({
+  targetPrice: z.number().min(50).max(5000)
+}).strict();
+
+const userFeedbackSchema = z.object({
+  type: z.enum(['idea', 'problem']),
+  text: txt(10, 1000)
+}).strict();
+
 const analyticsEventSchema = z.object({
   type: z.enum(['search', 'recommendation', 'comparison']),
   phoneIds: z.array(z.string().regex(/^[a-f0-9]{24}$/i)).max(12).default([]),
@@ -84,4 +110,4 @@ const analyticsEventSchema = z.object({
   if (new Set(event.priorities.map(p => p.key)).size !== event.priorities.length) ctx.addIssue({ code: z.ZodIssueCode.custom, path: ['priorities'], message: 'الأولويات المكررة غير مسموحة' });
 });
 
-module.exports = { phoneSchema, submissionSchema, reviewSchema, specReportSchema, voteSchema, accountSchema, analyticsEventSchema };
+module.exports = { phoneSchema, submissionSchema, reviewSchema, specReportSchema, voteSchema, accountSchema, accountSettingsSchema, notificationPreferencesSchema, priceWatchSchema, userFeedbackSchema, analyticsEventSchema };

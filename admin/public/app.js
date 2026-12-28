@@ -14,7 +14,40 @@ const errMsg = e => {
 };
 const fmtDate = d => new Date(d).toLocaleDateString('en-GB');
 
-const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reports', 'بلاغات المواصفات'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['admins', 'المشرفون'], ['sessions', 'الجلسات']];
+const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reports', 'بلاغات المواصفات'], ['feedback', 'مساهمات الزوار'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['supporters', 'حسابات الداعمين'], ['admins', 'المشرفون'], ['sessions', 'الجلسات'], ['settings', 'إعدادات الموقع']];
+const NAV_GROUPS = [
+  { label: 'إدارة المحتوى', tabs: ['pending', 'approved', 'rejected', 'reports', 'feedback', 'reviews'] },
+  { label: 'المتابعة والتحليل', tabs: ['analytics', 'audit'] },
+  { label: 'إدارة النظام', tabs: ['supporters', 'admins', 'sessions', 'settings'] }
+];
+const NAV_ICONS = {
+  pending: '<rect x="4" y="4" width="16" height="17" rx="2"/><path d="M8 3v3m8-3v3M8 11h8m-8 4h5"/>',
+  approved: '<circle cx="12" cy="12" r="9"/><path d="m8 12 2.5 2.5L16 9"/>',
+  rejected: '<circle cx="12" cy="12" r="9"/><path d="m9 9 6 6m0-6-6 6"/>',
+  reports: '<path d="M5 21V4m0 1h13l-2 4 2 4H5"/>',
+  feedback: '<path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-4-.9L4 20l1-4a7 7 0 0 1-1-4.5A7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M12 8v4m0 3h.01"/>',
+  reviews: '<path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-4-.9L4 20l1-4a7 7 0 0 1-1-4.5A7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 10h8m-8 4h5"/>',
+  analytics: '<path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/>',
+  audit: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  supporters: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
+  admins: '<path d="M16 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="10" cy="7" r="4"/><path d="M20 8v6m-3-3h6"/>',
+  sessions: '<rect x="3" y="4" width="18" height="13" rx="2"/><path d="M8 21h8m-4-4v4"/>',
+  settings: '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1L7.8 9.6l1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z"/>'
+};
+const TAB_DESCRIPTIONS = {
+  pending: 'راجع الهواتف المقترحة وأكمل بياناتها قبل قبولها.',
+  approved: 'تابع الهواتف المنشورة وحدّث أسعارها ومصادرها.',
+  rejected: 'راجع الطلبات المرفوضة عند الحاجة.',
+  reports: 'راجع بلاغات الزوار عن عدم دقة المواصفات.',
+  feedback: 'تابع أفكار الزوار وبلاغاتهم وأدر ردودها.',
+  reviews: 'راجع تعليقات المستخدمين على الهواتف.',
+  analytics: 'استكشف بيانات الاهتمام المجمّعة بموافقة الزوار.',
+  audit: 'تتبّع تغييرات المشرفين على محتوى الموقع.',
+  supporters: 'تحقّق من التبرعات وأدر صلاحية حسابات الداعمين.',
+  admins: 'أدر حسابات المشرفين وأدوارهم.',
+  sessions: 'راجع جلسات المشرفين وأنهِ الجلسات غير المطلوبة.',
+  settings: 'تحكّم في استقبال اقتراحات الهواتف من الزوار.'
+};
 const ST = { pending: ['قيد المراجعة', 'warn'], approved: ['مقبول', 'ok'], rejected: ['مرفوض', 'bad'] };
 const SCORES = ['cpuScore', 'cameraScore', 'displayScore'];
 const GROUPS = [
@@ -38,6 +71,7 @@ function parseEvidence(txt) {
 let tab = 'pending', items = [], counts = {}, q = '', staleOnly = false, page = 1, pages = 1, pageSize = 20;
 let sort = 'newest', selected = new Set(), adminRole = sessionStorage.getItem('adminRole') || 'editor';
 let analyticsDays = 30, analyticsData = null;
+let siteSettings = { allowSubmissions: true };
 const STALE_DAYS = 90;
 const lastVerified = p => [p.priceAsOf, ...(p.evidence || []).map(e => e.asOf)].filter(Boolean).sort().pop();
 const isStale = p => { const d = lastVerified(p); return !d || (Date.now() - new Date(d).getTime()) / 864e5 > STALE_DAYS; };
@@ -81,12 +115,26 @@ $('#loginForm').addEventListener('submit', async e => {
 
 /* التنقل والإحصاءات */
 function chrome() {
-  const nav = TABS.filter(([k]) => adminRole === 'owner' || !['admins', 'sessions'].includes(k))
-    .map(([k, l]) => `<button class="nav" data-tab="${k}" aria-current="${k === tab}"><span>${l}</span>${['pending', 'approved', 'rejected'].includes(k) ? `<b>${counts[k] || 0}</b>` : k === 'reports' && counts.reports ? `<b>${counts.reports}</b>` : ''}</button>`).join('');
-  $('#navSide').innerHTML = nav; $('#navTop').innerHTML = nav;
+  const visible = TABS.filter(([key]) => adminRole === 'owner' || !['admins', 'sessions', 'settings', 'supporters'].includes(key));
+  const tabButton = ([key, label]) => {
+    const count = ['pending', 'approved', 'rejected'].includes(key) ? counts[key] || 0 : key === 'reports' ? counts.reports || 0 : key === 'feedback' ? counts.feedback || 0 : 0;
+    const icon = NAV_ICONS[key] || '';
+    return `<button class="nav" data-tab="${key}" aria-current="${key === tab}">
+      <span class="nav-label"><svg class="nav-icon" viewBox="0 0 24 24" aria-hidden="true">${icon}</svg><span>${label}</span></span>
+      ${count ? `<b class="nav-count">${count}</b>` : ['pending', 'approved', 'rejected'].includes(key) ? '<b class="nav-count">0</b>' : ''}
+    </button>`;
+  };
+  $('#navSide').innerHTML = NAV_GROUPS.map(group => {
+    const groupTabs = visible.filter(([key]) => group.tabs.includes(key));
+    return groupTabs.length ? `<section class="nav-group"><h2 class="nav-group-title">${group.label}</h2><div class="nav-group-items">${groupTabs.map(tabButton).join('')}</div></section>` : '';
+  }).join('');
+  $('#navTop').innerHTML = visible.map(tabButton).join('');
   $('#title').textContent = TABS.find(t => t[0] === tab)[1];
+  $('#pageDescription').textContent = TAB_DESCRIPTIONS[tab] || 'إدارة لوحة التحكم ومتابعة حالة الموقع.';
+  $('#pageActions').classList.toggle('hidden', tab === 'settings');
   $('#stats').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
-  $('#listToolbar').classList.toggle('hidden', tab === 'analytics');
+  $('#listToolbar').classList.toggle('hidden', tab === 'analytics' || tab === 'settings');
+  $('#q').placeholder = tab === 'feedback' ? 'بحث باسم المستخدم أو نص المساهمة' : tab === 'supporters' ? 'بحث باسم المستخدم' : 'بحث بالاسم أو الشركة';
   document.querySelectorAll('.phone-export').forEach(el => el.classList.toggle('hidden', adminRole !== 'owner' || !['pending', 'approved', 'rejected'].includes(tab)));
   $('#phoneSort').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
   const warn = counts.badScores ? `<div class="card p-4 col-span-full" style="border-color:var(--bad);background:var(--bad-bg)"><b style="color:var(--bad)">تنبيه:</b> ${counts.badScores} هاتفاً مقبولاً بدرجات خارج المدى 0 إلى 100 (غالباً بيانات قديمة بوحدة مختلفة). تُعامل كـ"لا بيانات" في الترتيب حتى تُصحَّح: عدّلها من هنا أو أعد تشغيل <span class="ltr">npm run seed</span>.</div>` : '';
@@ -98,12 +146,18 @@ function chrome() {
 async function load() {
   $('#list').innerHTML = `<div class="card p-6 text-center mute">جارٍ التحميل...</div>`;
   try {
-    if (tab === 'analytics') {
+    if (tab === 'settings') {
+      siteSettings = (await api.get('/settings')).data;
+    } else if (tab === 'analytics') {
       analyticsData = (await api.get('/analytics', { params: { days: analyticsDays } })).data;
-    } else if (tab === 'reviews' || tab === 'audit' || tab === 'reports') {
+    } else if (tab === 'reviews' || tab === 'audit' || tab === 'reports' || tab === 'feedback') {
       const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
       items = data.items; page = data.page; pages = data.pages;
       if (tab === 'reports') counts.reports = data.pending;
+      if (tab === 'feedback') counts.feedback = data.pending;
+    } else if (tab === 'supporters') {
+      const { data } = await api.get('/users', { params: { q, page, pageSize } });
+      items = data.items; page = data.page; pages = data.pages;
     } else if (tab === 'admins' || tab === 'sessions') {
       const { data } = await api.get(`/${tab}`, { params: { q, page, pageSize } });
       items = data.items; page = data.page; pages = data.pages;
@@ -122,8 +176,59 @@ function pager() {
     <button class="btn btn-ghost btn-sm" data-page="${page + 1}" ${page >= pages ? 'disabled' : ''}>التالي</button></div></div>`;
 }
 
+function syncSettingsPreview() {
+  const control = $('#allowSubmissions');
+  if (!control) return;
+  const enabled = control.checked;
+  const changed = enabled !== (siteSettings.allowSubmissions !== false);
+  const state = $('#siteSettingStatus');
+  state.textContent = enabled ? 'الاقتراحات مفعّلة' : 'الاقتراحات متوقفة';
+  state.className = `setting-state ${enabled ? 'is-enabled' : 'is-disabled'}`;
+  $('.settings-preview').classList.toggle('is-disabled', !enabled);
+  $('#settingsPreviewTitle').textContent = enabled ? 'استقبال الاقتراحات متاح' : 'استقبال الاقتراحات متوقف';
+  $('#settingsPreviewText').textContent = enabled
+    ? 'يمكن للزوار إرسال هواتف جديدة، وستصل إلى قائمة المراجعة قبل نشرها.'
+    : 'لن يتمكن الزوار من إرسال هواتف جديدة حتى تعيد تفعيل هذا الخيار.';
+  $('#settingsStatus').textContent = changed ? 'لديك تغييرات لم تُحفظ بعد.' : 'الإعدادات محفوظة.';
+  $('#settingsStatus').className = `settings-save-status ${changed ? 'has-changes' : ''}`;
+  $('[data-settings-save]').disabled = !changed;
+  $('[data-settings-reset]').disabled = !changed;
+}
+
 function draw() {
   const box = $('#list');
+  if (tab === 'settings') {
+    const enabled = siteSettings.allowSubmissions !== false;
+    box.innerHTML = `<div class="settings-page">
+      <section class="settings-hero">
+        <span class="settings-hero-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z"/></svg></span>
+        <div class="settings-hero-copy"><p class="eyebrow">إدارة الموقع</p><h2>إعدادات الموقع</h2><p class="hint">تحكّم في استقبال اقتراحات الهواتف من الزوار.</p></div>
+        <span id="siteSettingStatus" class="setting-state ${enabled ? 'is-enabled' : 'is-disabled'}">${enabled ? 'الاقتراحات مفعّلة' : 'الاقتراحات متوقفة'}</span>
+      </section>
+      <div class="settings-grid">
+        <section class="card settings-panel">
+          <div class="settings-panel-heading"><span class="settings-panel-icon" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M12 3v18m-9-9h18"/><path d="M5 5h14v14H5z"/></svg></span><div><h3>اقتراحات الهواتف</h3><p class="hint">تحديد ما إذا كان بإمكان الزوار إرسال هاتف جديد للمراجعة.</p></div></div>
+          <label class="settings-toggle" for="allowSubmissions">
+            <span class="settings-toggle-copy"><b>السماح باقتراح الهواتف</b><span class="hint">يمكن إيقاف الاستقبال مؤقتاً في أي وقت.</span></span>
+            <span class="settings-switch"><input id="allowSubmissions" type="checkbox" ${enabled ? 'checked' : ''}><span aria-hidden="true"></span></span>
+          </label>
+          <div class="settings-preview" role="status" aria-live="polite">
+            <span class="settings-preview-dot"></span><div><b id="settingsPreviewTitle">${enabled ? 'استقبال الاقتراحات متاح' : 'استقبال الاقتراحات متوقف'}</b><p id="settingsPreviewText">${enabled ? 'يمكن للزوار إرسال هواتف جديدة، وستصل إلى قائمة المراجعة قبل نشرها.' : 'لن يتمكن الزوار من إرسال هواتف جديدة حتى تعيد تفعيل هذا الخيار.'}</p></div>
+          </div>
+        </section>
+        <aside class="card settings-info">
+          <span class="settings-info-kicker">كيف يعمل؟</span><h3>تبقى أنت المتحكّم في النشر</h3>
+          <ul><li>الاقتراحات الواردة لا تُنشر تلقائياً.</li><li>راجع البيانات والمصادر ثم اقبل الهاتف أو ارفضه.</li><li>يطبّق الخادم هذا الخيار على طلبات الإرسال أيضاً.</li></ul>
+        </aside>
+      </div>
+      <div class="settings-actions">
+        <span id="settingsStatus" class="settings-save-status" role="status" aria-live="polite">الإعدادات محفوظة.</span>
+        <div class="settings-action-buttons"><button class="btn btn-ghost" data-settings-reset disabled>تجاهل التغييرات</button><button class="btn" data-settings-save disabled>حفظ الإعدادات</button></div>
+      </div>
+    </div>`;
+    syncSettingsPreview();
+    return;
+  }
   if (tab === 'analytics') {
     const phoneName = p => p ? `${p.brand} ${p.name}` : 'هاتف محذوف';
     const rows = (list, label) => list.length ? `<ol class="insight-list">${list.map((item, index) => {
@@ -177,6 +282,28 @@ function draw() {
         <p class="my-2"><b>${esc(r.label)}</b>: <bdi>${esc(r.value)}</bdi></p>
         <div class="flex gap-2">${r.status === 'pending' ? `<button class="btn btn-sm" data-report-resolve="${r._id}">تمت المراجعة</button>` : ''}<button class="btn btn-bad btn-sm" data-report-delete="${r._id}">حذف البلاغ</button></div>
       </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد بلاغات تطابق البحث.</div>`;
+    return;
+  }
+  if (tab === 'feedback') {
+    box.innerHTML = items.length ? `<div class="space-y-3">${items.map(item => `
+      <article class="card p-4">
+        <div class="flex items-center justify-between gap-3">
+          <div class="min-w-0"><b>${item.type === 'idea' ? 'فكرة' : 'بلاغ مشكلة'}</b> <span class="hint">· <bdi>${esc(item.username)}</bdi> · ${fmtDate(item.createdAt)}</span></div>
+          <span class="tag ${item.status === 'resolved' ? 'ok' : 'warn'}">${item.status === 'resolved' ? 'تمت المراجعة' : 'جديد'}</span>
+        </div>
+        <p class="my-3 whitespace-pre-wrap">${esc(item.text)}</p>
+        <div class="flex gap-2">${item.status === 'new' ? `<button class="btn btn-sm" data-feedback-resolve="${item._id}">تمت المراجعة</button>` : ''}<button class="btn btn-bad btn-sm" data-feedback-delete="${item._id}">حذف المساهمة</button></div>
+      </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد مساهمات تطابق البحث.</div>`;
+    return;
+  }
+  if (tab === 'supporters') {
+    box.innerHTML = `<section class="card p-4 mb-3"><b>تفعيل يدوي بعد التحقق من PayPal</b><p class="hint mt-1">تحقّق من تبرع لمرة واحدة بقيمة 10 دولارات أو أكثر، ثم امنح الحساب مزايا الداعم لمدة سنة.</p></section>` +
+      (items.length ? `<div class="space-y-3">${items.map(user => `
+        <article class="card p-4 flex flex-wrap items-center justify-between gap-3">
+          <div><bdi>${esc(user.username)}</bdi> <span class="hint">· انضم ${fmtDate(user.createdAt)}</span>
+            <p class="hint mt-1">${user.supporterActive ? `داعم حتى ${fmtDate(user.supporterExpiresAt)}` : user.supporterExpiresAt ? `انتهت الصلاحية في ${fmtDate(user.supporterExpiresAt)}` : 'ليس داعماً'}</p></div>
+          ${user.supporterActive ? `<button class="btn btn-bad btn-sm" data-supporter-revoke="${user._id}">إلغاء المزايا</button>` : `<button class="btn btn-sm" data-supporter-activate="${user._id}">تفعيل سنة</button>`}
+        </article>`).join('')}${pager()}</div>` : `<div class="card p-8 text-center mute">لا توجد حسابات تطابق البحث.</div>`);
     return;
   }
   if (tab === 'admins') {
@@ -288,10 +415,18 @@ function collect() {
   return o;
 }
 async function save(id) {
-  try { await api.put(`/phones/${id}`, collect()); return true; } catch (e) { toast(errMsg(e), false); return false; }
+  try {
+    const { data } = await api.put(`/phones/${id}`, collect());
+    return { ok: true, warning: data.notificationWarning };
+  } catch (e) { toast(errMsg(e), false); return { ok: false, warning: '' }; }
 }
 async function run(fn, okMsg) {
-  try { await fn(); close(); toast(okMsg); load(); } catch (e) { toast(errMsg(e), false); }
+  try {
+    const { data } = await fn();
+    close();
+    toast(data.notificationWarning || okMsg, !data.notificationWarning);
+    load();
+  } catch (e) { toast(errMsg(e), false); }
 }
 
 /* استيراد جماعي: مصفوفة JSON حتى 100 هاتف */
@@ -323,8 +458,8 @@ async function runImport() {
   try {
     const { data } = await api.post('/phones/import', { phones, approve: $('#imp_approve').checked });
     const bad = data.report.filter(r => !r.ok).map(r => `#${r.index + 1}: ${r.error}`);
-    out.style.color = data.failed ? 'var(--warn)' : 'var(--ok)';
-    out.textContent = `أُنشئ ${data.created} (مقبول مباشرة ${data.approved}) · فشل ${data.failed}` + (bad.length ? '\n' + bad.join('\n') : '');
+    out.style.color = data.failed || data.notificationWarning ? 'var(--warn)' : 'var(--ok)';
+    out.textContent = `أُنشئ ${data.created} (مقبول مباشرة ${data.approved}) · فشل ${data.failed}` + (bad.length ? '\n' + bad.join('\n') : '') + (data.notificationWarning ? `\n${data.notificationWarning}` : '');
     load();
   } catch (e) { out.textContent = errMsg(e); }
 }
@@ -333,7 +468,7 @@ async function createPhone(status) {
   try {
     const { data } = await api.post(`/phones${status === 'approved' ? '?approve=1' : ''}`, collect());
     close(); selected.clear(); tab = data.status; staleOnly = false; page = 1; q = ''; $('#q').value = '';
-    toast(data.status === 'approved' ? 'تمت إضافة الهاتف وقبوله' : 'تمت إضافة الهاتف إلى قائمة المراجعة');
+    toast(data.notificationWarning || (data.status === 'approved' ? 'تمت إضافة الهاتف وقبوله' : 'تمت إضافة الهاتف إلى قائمة المراجعة'), !data.notificationWarning);
     load();
   } catch (e) { toast(errMsg(e), false); }
 }
@@ -347,7 +482,8 @@ async function bulkAction(action) {
     const { data } = await api.post('/phones/bulk', { action, ids });
     selected.clear();
     const errors = data.failed.map(x => `${x.id}: ${x.error}`);
-    toast(`تم تنفيذ الإجراء على ${data.updated.length} هاتف${errors.length ? `، وتعذّر على ${errors.length}:\n${errors.join('\n')}` : ''}`, errors.length === 0);
+    const summary = `تم تنفيذ الإجراء على ${data.updated.length} هاتف${errors.length ? `، وتعذّر على ${errors.length}:\n${errors.join('\n')}` : ''}`;
+    toast([summary, data.notificationWarning].filter(Boolean).join('\n'), errors.length === 0 && !data.notificationWarning);
     load();
   } catch (e) { toast(errMsg(e), false); }
 }
@@ -376,6 +512,29 @@ document.addEventListener('click', async e => {
   if ((x = g('[data-bulk-action]'))) return bulkAction(x.dataset.bulkAction);
   if (g('[data-selection-clear]')) { selected.clear(); return draw(); }
   if (g('[data-admin-create]')) return createAdminSheet();
+  if (g('[data-settings-reset]')) {
+    $('#allowSubmissions').checked = siteSettings.allowSubmissions !== false;
+    syncSettingsPreview();
+    return;
+  }
+  if (g('[data-settings-save]')) {
+    const button = g('[data-settings-save]');
+    const status = $('#settingsStatus');
+    button.disabled = true;
+    status.textContent = 'جارٍ حفظ الإعدادات...';
+    status.className = 'settings-save-status';
+    try {
+      siteSettings = (await api.patch('/settings', { allowSubmissions: $('#allowSubmissions').checked })).data;
+      toast('تم حفظ إعدادات الموقع');
+      draw();
+    } catch (er) {
+      status.textContent = errMsg(er);
+      status.className = 'settings-save-status has-error';
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    return;
+  }
   if ((x = g('[data-admin-save]'))) {
     try {
       await api.patch(`/admins/${x.dataset.adminSave}`, { role: $(`#adminRole_${x.dataset.adminSave}`).value });
@@ -410,8 +569,8 @@ document.addEventListener('click', async e => {
     selected.delete(id);
     return run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف');
   }
-  if ((x = g('[data-save]'))) { if (await save(x.dataset.save)) { selected.delete(x.dataset.save); toast('تم الحفظ'); load(); } return; }
-  if ((x = g('[data-approve]'))) { const id = x.dataset.approve; if (await save(id)) { selected.delete(id); run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف'); } return; }
+  if ((x = g('[data-save]'))) { const result = await save(x.dataset.save); if (result.ok) { selected.delete(x.dataset.save); toast(result.warning || 'تم الحفظ', !result.warning); load(); } return; }
+  if ((x = g('[data-approve]'))) { const id = x.dataset.approve; if ((await save(id)).ok) { selected.delete(id); run(() => api.patch(`/phones/${id}/approve`), 'تم قبول الهاتف'); } return; }
   if ((x = g('[data-reject]'))) { const id = x.dataset.reject; selected.delete(id); return run(() => api.patch(`/phones/${id}/reject`, { reason: $('#reason').value }), 'تم رفض الهاتف'); }
   if ((x = g('[data-reset-votes]'))) { if (await confirmBox('تصفير كل أصوات هذا الهاتف؟ لا يمكن التراجع.', 'تصفير')) run(() => api.delete(`/phones/${x.dataset.resetVotes}/votes`), 'تم تصفير الأصوات'); return; }
   if ((x = g('[data-del]'))) { if (await confirmBox('حذف هذا الهاتف وكل تعليقاته نهائياً؟', 'حذف')) { selected.delete(x.dataset.del); run(() => api.delete(`/phones/${x.dataset.del}`), 'تم الحذف'); } return; }
@@ -427,8 +586,41 @@ document.addEventListener('click', async e => {
       catch (er) { toast(errMsg(er), false); }
     }
   }
+  if ((x = g('[data-feedback-resolve]'))) {
+    try { await api.patch(`/feedback/${x.dataset.feedbackResolve}/resolve`); toast('تمت مراجعة المساهمة'); load(); }
+    catch (er) { toast(errMsg(er), false); }
+    return;
+  }
+  if ((x = g('[data-feedback-delete]'))) {
+    if (await confirmBox('حذف هذه المساهمة نهائياً؟', 'حذف المساهمة')) {
+      try { await api.delete(`/feedback/${x.dataset.feedbackDelete}`); toast('تم حذف المساهمة'); load(); }
+      catch (er) { toast(errMsg(er), false); }
+    }
+    return;
+  }
+  if ((x = g('[data-supporter-activate]'))) {
+    if (await confirmBox('هل تحققت من تبرع لمرة واحدة لا يقل عن 10 دولارات في PayPal؟ سيُفعّل الحساب لمدة سنة.', 'تفعيل الداعم')) {
+      try {
+        await api.patch(`/users/${x.dataset.supporterActivate}/supporter`, { active: true });
+        toast('تم تفعيل مزايا الداعم لمدة سنة'); load();
+      } catch (er) { toast(errMsg(er), false); }
+    }
+    return;
+  }
+  if ((x = g('[data-supporter-revoke]'))) {
+    if (await confirmBox('إلغاء مزايا الداعم لهذا الحساب؟', 'إلغاء المزايا')) {
+      try {
+        await api.patch(`/users/${x.dataset.supporterRevoke}/supporter`, { active: false });
+        toast('تم إلغاء مزايا الداعم'); load();
+      } catch (er) { toast(errMsg(er), false); }
+    }
+  }
 });
 document.addEventListener('change', e => {
+  if (e.target.matches('#allowSubmissions')) {
+    syncSettingsPreview();
+    return;
+  }
   if (e.target.matches('#analyticsDays')) {
     analyticsDays = Number(e.target.value) || 30;
     load();

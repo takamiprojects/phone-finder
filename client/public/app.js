@@ -70,8 +70,13 @@ let BRANDS = [];
 let seq = 0, timer = null, added = null;
 const CMP = [], KNOWN = new Map();
 let AUTH_USER = '';
+let IS_SUPPORTER = false;
+let SUPPORTER_EXPIRES_AT = null;
+const supporterActive = () => IS_SUPPORTER && Date.parse(SUPPORTER_EXPIRES_AT || '') > Date.now();
 let FAVORITES = new Set();
 let FAVORITE_PHONES = [];
+let ALLOW_SUBMISSIONS = true;
+let UNREAD_NOTIFICATIONS = 0;
 const ANALYTICS_SEEN = new Set();
 
 const PROFILES = {
@@ -282,12 +287,31 @@ const hideSheet = () => { $('#sheet').classList.add('hidden'); document.body.sty
 const close = () => { hideSheet(); if (phoneId()) history.pushState(null, '', '/#' + encodeState()); };
 window.addEventListener('popstate', () => { const id = phoneId(); if (id) open(id, { noPush: true }); else hideSheet(); });
 const head = t => `<div class="sticky top-0 flex items-center justify-between px-4 py-3" style="background:var(--bg)"><h2 class="h2">${t}</h2><button class="ib" data-close aria-label="إغلاق">✕</button></div>`;
+function updateNotificationBadge(count) {
+  UNREAD_NOTIFICATIONS = Math.max(0, Number(count) || 0);
+  const badge = $('[data-notification-count]');
+  const button = $('[data-notifications]');
+  if (badge) {
+    badge.textContent = UNREAD_NOTIFICATIONS > 99 ? '99+' : String(UNREAD_NOTIFICATIONS);
+    badge.classList.toggle('hidden', UNREAD_NOTIFICATIONS === 0);
+  }
+  if (button) {
+    button.setAttribute('aria-label', UNREAD_NOTIFICATIONS ? `الإشعارات، ${UNREAD_NOTIFICATIONS} غير مقروءة` : 'الإشعارات');
+    button.title = UNREAD_NOTIFICATIONS ? `الإشعارات (${UNREAD_NOTIFICATIONS})` : 'الإشعارات';
+  }
+}
 function syncAccountButton() {
   const b = $('[data-account]');
   if (b) {
-    b.setAttribute('aria-label', AUTH_USER ? `الحساب: ${AUTH_USER}` : 'تسجيل الدخول أو إنشاء حساب');
-    b.title = AUTH_USER ? `الحساب: ${AUTH_USER}` : 'تسجيل الدخول أو إنشاء حساب';
+    const supporter = supporterActive();
+    b.classList.toggle('supporter-account', supporter);
+    b.dataset.supporter = String(supporter);
+    b.setAttribute('aria-label', AUTH_USER ? `الحساب: ${AUTH_USER}${supporter ? '، حساب داعم' : ''}` : 'تسجيل الدخول أو إنشاء حساب');
+    b.title = AUTH_USER ? `الحساب: ${AUTH_USER}${supporter ? ' · داعم' : ''}` : 'تسجيل الدخول أو إنشاء حساب';
+    const badge = b.querySelector('[data-supporter-badge]');
+    if (badge) badge.classList.toggle('hidden', !supporter);
   }
+  updateNotificationBadge(UNREAD_NOTIFICATIONS);
 }
 function updateFavoriteButtons() {
   document.querySelectorAll('[data-favorite]').forEach(b => {
@@ -300,8 +324,11 @@ function updateFavoriteButtons() {
 function clearAccount() {
   AUTH_TOKEN = '';
   AUTH_USER = '';
+  IS_SUPPORTER = false;
+  SUPPORTER_EXPIRES_AT = null;
   FAVORITES.clear();
   FAVORITE_PHONES = [];
+  updateNotificationBadge(0);
   try { localStorage.removeItem('pf_token'); } catch (e) { /* ignore */ }
   syncAccountButton();
   updateFavoriteButtons();
@@ -311,27 +338,80 @@ async function loadAccount() {
   try {
     const { data } = await api.get('/account/favorites');
     AUTH_USER = data.username;
+    IS_SUPPORTER = Boolean(data.supporter && data.supporter.active);
+    SUPPORTER_EXPIRES_AT = IS_SUPPORTER ? data.supporter.expiresAt : null;
     FAVORITE_PHONES = data.favorites.map(norm);
     FAVORITES = new Set(FAVORITE_PHONES.map(p => p.id));
     FAVORITE_PHONES.forEach(p => KNOWN.set(p.id, p));
     syncAccountButton();
     updateFavoriteButtons();
+    await refreshNotificationCount();
   } catch (e) {
     if (e.response && e.response.status === 401) { clearAccount(); return; }
     throw e;
   }
 }
 function accountSheet(mode = 'login', notice = '') {
+  const icon = (body, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  const userIcon = icon('<circle cx="12" cy="8" r="4"/><path d="M4.5 21a7.5 7.5 0 0 1 15 0"/>', 26);
   if (AUTH_USER) {
-    sheet(head('حسابي') + `<div class="px-4 pb-8 space-y-4">
-      <p>أهلاً <bdi>${esc(AUTH_USER)}</bdi></p>
-      <button class="btn btn-ghost w-full" data-favorites-open>هواتفي المفضلة (${FAVORITES.size})</button>
-      <button class="btn btn-ghost w-full" data-logout>تسجيل الخروج</button>
+    const supporter = supporterActive();
+    const expires = supporter ? new Date(SUPPORTER_EXPIRES_AT).toLocaleDateString('ar', { year: 'numeric', month: 'long', day: 'numeric' }) : '';
+    const starIcon = '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>';
+    const heartIcon = '<path d="M20.8 4.6a5.5 5.5 0 0 0-7.8 0L12 5.7l-1.1-1.1a5.5 5.5 0 0 0-7.8 7.8l1.1 1.1L12 21l7.8-7.5 1.1-1.1a5.5 5.5 0 0 0-.1-7.8Z"/>';
+    const settingsIcon = '<circle cx="12" cy="12" r="3"/><path d="m19.4 15 .1.1 1.4 1.1-1.4 2.4-1.7-.7a8 8 0 0 1-1.6.9l-.3 1.8h-2.8l-.3-1.8a8 8 0 0 1-1.6-.9l-1.7.7-1.4-2.4 1.4-1.1a7 7 0 0 1 0-1.9l-1.4-1.1 1.4-2.4 1.7.7a8 8 0 0 1 1.6-.9l.3-1.8h2.8l.3 1.8a8 8 0 0 1 1.6.9l1.7-.7 1.4 2.4-1.4 1.1a7 7 0 0 1 0 1.9Z"/>';
+    const logoutIcon = '<path d="M10 17l5-5-5-5M15 12H3"/><path d="M12 3h6a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-6"/>';
+    sheet(head('الحساب') + `<div class="px-4 pb-8 space-y-4">
+      <section class="account-profile">
+        <span class="account-avatar ${supporter ? 'is-supporter' : ''}">
+          ${userIcon}
+          ${supporter ? '<span class="account-avatar-mark" aria-label="حساب داعم">★</span>' : ''}
+        </span>
+        <div class="min-w-0 flex-1">
+          <span class="hint block">مرحبًا بعودتك</span>
+          <bdi class="account-username">${esc(AUTH_USER)}</bdi>
+          <span class="tag ${supporter ? 'ok' : ''}">${supporter ? 'حساب داعم' : 'حساب عضو'}</span>
+        </div>
+      </section>
+      ${supporter ? `<section class="account-donor">
+        <div class="flex items-start gap-3">
+          <span class="account-donor-icon">${icon(starIcon, 22)}</span>
+          <div class="min-w-0"><b class="block">مزايا الداعم مفعّلة</b><span class="hint">صالحة حتى ${expires}</span></div>
+        </div>
+        <div class="flex flex-wrap gap-2 mt-3">
+          <span class="account-perk">مقارنة 5 هواتف</span><span class="account-perk">مرصد السعر</span><span class="account-perk">وصول مبكر</span>
+        </div>
+      </section>` : `<button class="account-action account-action-support" data-donate>
+        <span class="account-action-icon">${icon(starIcon)}</span>
+        <span class="flex-1 text-start"><b class="block">اكتشف مزايا الداعم</b><span class="hint">شارة ومقارنة موسّعة ومرصد أسعار</span></span><span aria-hidden="true">←</span>
+      </button>`}
+      <div class="space-y-2">
+        ${supporter ? `<button class="account-action" data-price-watches>
+          <span class="account-action-icon">${icon('<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/>')}</span>
+          <span class="flex-1 text-start"><b class="block">مرصد السعر</b><span class="hint">تابع السعر المستهدف حتى 5 هواتف</span></span><span aria-hidden="true">←</span>
+        </button>` : ''}
+        <button class="account-action" data-favorites-open>
+          <span class="account-action-icon">${icon(heartIcon)}</span>
+          <span class="flex-1 text-start"><b class="block">هواتفي المفضلة</b><span class="hint">${FAVORITES.size} هواتف محفوظة</span></span><span aria-hidden="true">←</span>
+        </button>
+        <button class="account-action" data-settings>
+          <span class="account-action-icon">${icon(settingsIcon)}</span>
+          <span class="flex-1 text-start"><b class="block">الإعدادات</b><span class="hint">الحساب والإشعارات</span></span><span aria-hidden="true">←</span>
+        </button>
+        <button class="account-action account-action-logout" data-logout>
+          <span class="account-action-icon">${icon(logoutIcon)}</span>
+          <span class="flex-1 text-start"><b class="block">تسجيل الخروج</b></span><span aria-hidden="true">←</span>
+        </button>
+      </div>
     </div>`);
     return;
   }
   const registering = mode === 'register';
   sheet(head(registering ? 'إنشاء حساب' : 'تسجيل الدخول') + `<form id="accountForm" data-mode="${registering ? 'register' : 'login'}" class="px-4 pb-8 space-y-4">
+    <section class="account-login-hero">
+      <span class="account-avatar">${userIcon}</span>
+      <div><b class="block">${registering ? 'ابدأ حسابك الجديد' : 'مرحبًا بعودتك'}</b><span class="hint">${registering ? 'أنشئ حسابًا لحفظ مفضلاتك وإعداداتك.' : 'سجّل الدخول للوصول إلى حسابك ومفضلاتك.'}</span></div>
+    </section>
     ${notice ? `<p class="tag warn">${esc(notice)}</p>` : ''}
     <div><label class="lb" for="accountUsername">اسم المستخدم</label><input id="accountUsername" class="field" type="text" dir="ltr" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" required></div>
     <div><label class="lb" for="accountPassword">كلمة المرور</label><input id="accountPassword" class="field" type="password" dir="ltr" autocomplete="${registering ? 'new-password' : 'current-password'}" minlength="8" maxlength="64" required></div>
@@ -360,6 +440,176 @@ function showFavorites() {
   sheet(head('هواتفي المفضلة') + '<div id="favoriteList" class="px-4 pb-8 space-y-3"></div>');
   renderFavorites();
 }
+function priceHistoryChart(history, targetPrice) {
+  const prices = history.map(point => Number(point.price)).filter(Number.isFinite);
+  if (!prices.length) return '<p class="hint">سيظهر المخطط بعد بدء تسجيل الأسعار.</p>';
+  let min = Math.min(...prices), max = Math.max(...prices);
+  if (min === max) { min = Math.max(0, min - 10); max += 10; }
+  const y = price => 76 - ((price - min) / (max - min)) * 62;
+  const points = history.map((point, index) => `${12 + index * (296 / Math.max(1, history.length - 1))},${y(Number(point.price))}`).join(' ');
+  const targetLine = targetPrice >= min && targetPrice <= max
+    ? `<line x1="10" x2="310" y1="${y(targetPrice)}" y2="${y(targetPrice)}" stroke="var(--warn)" stroke-dasharray="4 4" stroke-width="1.5"/>`
+    : '';
+  const dot = history.length === 1 ? `<circle cx="12" cy="${y(prices[0])}" r="3.5" fill="var(--acc)"/>` : '';
+  return `<svg class="price-chart" viewBox="0 0 320 90" role="img" aria-label="مخطط تغيّر سعر الهاتف">
+    <line x1="10" x2="310" y1="76" y2="76" stroke="var(--line)"/>${targetLine}
+    <polyline points="${points}" fill="none" stroke="var(--acc)" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>${dot}
+  </svg>`;
+}
+function priceWatchForm(phone, targetPrice) {
+  return `<form class="price-watch-form" data-price-watch-form data-phone-id="${esc(phone.id)}">
+    <label class="lb" for="watch-target-${esc(phone.id)}">نبّهني عندما يصل السعر إلى</label>
+    <div class="flex gap-2"><input id="watch-target-${esc(phone.id)}" class="field ltr" type="number" min="50" max="5000" step="1" value="${esc(targetPrice)}" required>
+      <button class="btn btn-sm" type="submit">حفظ</button><button class="btn btn-ghost btn-sm" type="button" data-price-watch-remove="${esc(phone.id)}">إيقاف</button></div>
+  </form>`;
+}
+function renderPriceWatchPage(watches, selectedPhone) {
+  const watched = new Set(watches.map(watch => watch.id));
+  const available = FAVORITE_PHONES.filter(phone => !watched.has(phone.id));
+  const selectedIsWatched = selectedPhone && watched.has(selectedPhone.id);
+  const firstFavorite = available[0];
+  const initialTarget = firstFavorite ? Math.max(50, Math.round(firstFavorite.price * 0.9)) : 100;
+  const addForm = available.length ? `<form id="priceWatchAddForm" class="card p-4 space-y-3">
+    <h3 class="h2">أضف هاتفاً للمرصد</h3>
+    <label class="lb" for="priceWatchPhone">الهاتف من مفضلتك</label>
+    <select id="priceWatchPhone" class="field" required>${available.map(phone => `<option value="${esc(phone.id)}">${phone.brand} ${phone.name} · ${money(phone.price)}</option>`).join('')}</select>
+    <label class="lb" for="priceWatchTarget">السعر المستهدف بالدولار</label>
+    <input id="priceWatchTarget" class="field ltr" type="number" min="50" max="5000" step="1" value="${initialTarget}" required>
+    <button class="btn w-full" type="submit">ابدأ المتابعة</button>
+  </form>` : '';
+  const selectedForm = selectedPhone && !selectedIsWatched ? `<section class="card p-4 space-y-3">
+    <h3 class="h2">ابدأ متابعة ${esc(selectedPhone.brand)} ${esc(selectedPhone.name)}</h3>
+    <p class="hint">السعر الحالي: <span class="ltr">${money(selectedPhone.price)}</span></p>
+    ${priceWatchForm(selectedPhone, Math.max(50, Math.round(selectedPhone.price * 0.9)))}
+  </section>` : '';
+  const list = watches.length ? watches.map(watch => `<article class="card p-4 space-y-3">
+    <div class="flex items-start justify-between gap-3"><div class="min-w-0"><h3 class="h2"><bdi>${esc(watch.brand)} ${esc(watch.name)}</bdi></h3>
+      <p class="hint">السعر الحالي <strong class="ltr">${money(watch.price)}</strong> · هدفك <strong class="ltr">${money(watch.targetPrice)}</strong></p></div>
+      <span class="tag ${watch.price <= watch.targetPrice ? 'ok' : ''}">${watch.price <= watch.targetPrice ? 'بلغ هدفك' : 'قيد المتابعة'}</span></div>
+    ${priceHistoryChart(watch.history, watch.targetPrice)}
+    <p class="hint">${watch.history.length < 2 ? 'يبدأ سجل السعر من تاريخ بدء متابعتك؛ لا تتوفر بيانات أقدم.' : `${watch.history.length} نقاط سعر مسجلة · الخط المتقطع يمثل سعرك المستهدف.`}</p>
+    ${priceWatchForm(watch, watch.targetPrice)}
+  </article>`).join('') : '<p class="hint card p-4">لا تتابع أي هاتف بعد. أضف هاتفاً من مفضلتك أو افتح صفحة هاتف واضغط «مرصد السعر».</p>';
+  $('#priceWatchContent').innerHTML = `${selectedForm}${addForm}<section class="space-y-3"><h3 class="h2">هواتفك قيد المتابعة (${watches.length}/5)</h3>${list}</section>
+    ${!FAVORITE_PHONES.length && !selectedForm ? '<p class="hint">أضف الهواتف إلى المفضلة أولاً، أو افتح صفحة أي هاتف لبدء متابعته مباشرة.</p>' : ''}`;
+}
+async function showPriceWatches(selectedId = '') {
+  if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول لاستخدام مرصد الأسعار.');
+  if (!supporterActive()) return donationSheet();
+  sheet(head('مرصد السعر') + '<div id="priceWatchContent" class="px-4 pb-8 space-y-4"><p class="hint">جارٍ تحميل مرصد السعر...</p></div>');
+  try {
+    const { data } = await api.get('/account/price-watches');
+    let selectedPhone = selectedId ? KNOWN.get(selectedId) : null;
+    if (selectedId && !selectedPhone) {
+      const { data: phone } = await api.get(`/phones/${encodeURIComponent(selectedId)}`);
+      selectedPhone = { ...norm(phone), id: selectedId };
+    }
+    renderPriceWatchPage(data.watches, selectedPhone);
+  } catch (e) {
+    if (e.response && e.response.status === 401) {
+      clearAccount();
+      return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+    }
+    $('#priceWatchContent').innerHTML = `<p class="card p-4" role="alert">${esc(errMsg(e))}</p>`;
+  }
+}
+const NOTIFICATION_TYPES = {
+  security: { label: 'أمان الحساب', icon: '<path d="M12 3 20 7v5c0 4.5-3.2 7.7-8 9-4.8-1.3-8-4.5-8-9V7z"/><path d="m9 12 2 2 4-4"/>' },
+  new_phone: { label: 'هاتف جديد', icon: '<rect x="7" y="2.5" width="10" height="19" rx="2"/><path d="M10 5h4M11 18h2M12 9v5m-2.5-2.5h5"/>' },
+  price_drop: { label: 'انخفاض سعر', icon: '<path d="M3 3v18h18"/><path d="m7 9 4 4 4-4 5 6"/><path d="M16 15h4v-4"/>' },
+  price_target: { label: 'بلغ السعر المستهدف', icon: '<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="4"/><path d="M12 2v3m10 7h-3M12 22v-3M2 12h3"/>' }
+};
+const notificationTypeLabel = type => own(NOTIFICATION_TYPES, type) ? NOTIFICATION_TYPES[type].label : 'إشعار';
+function notificationItems(notifications) {
+  return notifications.length ? notifications.map(item => {
+    const knownType = own(NOTIFICATION_TYPES, item.type);
+    const type = knownType ? item.type : 'general';
+    const icon = knownType ? NOTIFICATION_TYPES[type].icon : '<path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9"/><path d="M10 21h4"/>';
+    return `<article class="card notification-item ${item.readAt ? '' : 'is-unread'}" data-notification-type="${type}">
+      <div class="notification-top">
+        <span class="notification-icon" aria-hidden="true"><svg viewBox="0 0 24 24">${icon}</svg></span>
+        <div class="notification-heading"><b>${notificationTypeLabel(item.type)}</b><time class="hint" datetime="${esc(item.createdAt)}">${new Date(item.createdAt).toLocaleDateString('ar')}</time></div>
+        <span class="notification-state ${item.readAt ? '' : 'is-new'}">${item.readAt ? 'مقروء' : 'جديد'}</span>
+      </div>
+      <p class="notification-message">${esc(item.message)}</p>
+      <div class="notification-actions">${item.phone ? `<button class="btn btn-ghost btn-sm" data-open="${esc(item.phone)}">عرض الهاتف</button>` : ''}${item.readAt ? '' : `<button class="btn btn-ghost btn-sm" data-notification-read="${esc(item._id)}">تم الاطلاع</button>`}</div>
+    </article>`;
+  }).join('') : '<p class="hint">لا توجد إشعارات بعد.</p>';
+}
+function drawAccountSettings(settings, notifications) {
+  const preferences = settings.notificationPreferences || {};
+  $('#accountSettingsContent').innerHTML = `<section class="card p-4 space-y-4">
+    <h3 class="h2">الحساب</h3>
+    <form id="accountSettingsForm" class="space-y-3">
+      <div><label class="lb" for="settingsUsername">اسم المستخدم</label><input id="settingsUsername" class="field" type="text" dir="ltr" autocomplete="username" minlength="3" maxlength="24" pattern="[A-Za-z0-9_]+" value="${esc(settings.username)}" required></div>
+      <div><label class="lb" for="settingsEmail">إيميل استعادة الحساب</label><input id="settingsEmail" class="field" type="email" dir="ltr" autocomplete="email" maxlength="254" value="${esc(settings.recoveryEmail || '')}"><p class="hint">يُحفظ الإيميل هنا فقط؛ إرسال روابط الاستعادة غير متاح حتى إعداد خدمة البريد.</p></div>
+      <div><label class="lb" for="settingsCurrentPassword">كلمة المرور الحالية للتأكيد</label><input id="settingsCurrentPassword" class="field" type="password" dir="ltr" autocomplete="current-password" maxlength="64" required></div>
+      <div><label class="lb" for="settingsNewPassword">كلمة مرور جديدة <span class="hint">(اختياري)</span></label><input id="settingsNewPassword" class="field" type="password" dir="ltr" autocomplete="new-password" minlength="8" maxlength="64"></div>
+      <div><label class="lb" for="settingsConfirmPassword">تأكيد كلمة المرور الجديدة</label><input id="settingsConfirmPassword" class="field" type="password" dir="ltr" autocomplete="new-password" minlength="8" maxlength="64"></div>
+      <p id="accountSettingsError" class="hint" role="alert" style="color:var(--bad);white-space:pre-line"></p>
+      <button class="btn w-full" type="submit">حفظ إعدادات الحساب</button>
+    </form>
+  </section>
+  <section class="card p-4 space-y-3">
+    <div><h3 class="h2">الإشعارات التي أسمح بها</h3><p class="hint">إشعارات الهاتف الجديد عامة، وتنبيه انخفاض السعر يصل فقط للهواتف التي أضفتها للمفضلة. إشعارات أمان الحساب تبقى مفعّلة دائماً.</p></div>
+    <form id="notificationPreferencesForm" class="space-y-3">
+      <label class="flex items-start gap-3 cursor-pointer"><input id="notifyNewPhones" type="checkbox" class="mt-1.5" style="width:18px;height:18px;accent-color:var(--acc)" ${preferences.newPhones ? 'checked' : ''}><span><b>هاتف جديد</b><span class="hint block">عند قبول هاتف جديد وإضافته للموقع.</span></span></label>
+      <label class="flex items-start gap-3 cursor-pointer"><input id="notifyPriceDrops" type="checkbox" class="mt-1.5" style="width:18px;height:18px;accent-color:var(--acc)" ${preferences.priceDrops ? 'checked' : ''}><span><b>انخفاض سعر هاتف مفضّل</b><span class="hint block">عندما يخفض الأدمن سعر هاتف حفظته في المفضلة.</span></span></label>
+      <button class="btn btn-ghost w-full" type="submit">حفظ تفضيلات الإشعارات</button>
+    </form>
+  </section>
+  <section class="card p-4 space-y-3"><h3 class="h2">آخر الإشعارات</h3>${notificationItems(notifications)}</section>
+  <section class="card p-4 space-y-3">
+    <h3 class="h2">تفضيلات الموقع</h3>
+    <button class="btn btn-ghost w-full" data-theme-toggle>${document.documentElement.dataset.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'}</button>
+    <button class="btn btn-ghost w-full" data-analytics-settings>إعدادات الإحصاءات والخصوصية</button>
+  </section>`;
+}
+async function accountSettingsPage() {
+  if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول لإدارة إعدادات حسابك.');
+  sheet(head('الإعدادات') + '<div id="accountSettingsContent" class="px-4 pb-8 space-y-4"><p class="hint">جارٍ تحميل الإعدادات...</p></div>');
+  try {
+    const [{ data: settings }, { data: result }] = await Promise.all([
+      api.get('/account/settings'),
+      api.get('/account/notifications')
+    ]);
+    updateNotificationBadge(result.unreadCount);
+    drawAccountSettings(settings, result.notifications);
+  } catch (e) {
+    if (e.response && e.response.status === 401) {
+      clearAccount();
+      return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+    }
+    $('#accountSettingsContent').innerHTML = `<p class="card p-4" role="alert">${esc(errMsg(e))}</p>`;
+  }
+}
+async function refreshNotificationCount() {
+  if (!AUTH_TOKEN) return;
+  try {
+    const { data } = await api.get('/account/notifications/unread-count');
+    updateNotificationBadge(data.unreadCount);
+  } catch (e) {
+    if (e.response && e.response.status === 401) clearAccount();
+    else console.warn('تعذّر تحديث عدد الإشعارات:', e);
+  }
+}
+async function showNotifications() {
+  if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول لعرض إشعاراتك.');
+  sheet(head('الإشعارات') + '<div id="notificationCenter" class="px-4 pb-8 space-y-3"><p class="hint">جارٍ تحميل الإشعارات...</p></div>');
+  try {
+    const { data } = await api.get('/account/notifications');
+    updateNotificationBadge(data.unreadCount);
+    $('#notificationCenter').innerHTML = notificationItems(data.notifications);
+  } catch (e) {
+    if (e.response && e.response.status === 401) {
+      clearAccount();
+      return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+    }
+    $('#notificationCenter').innerHTML = `<p class="card p-4" role="alert">${esc(errMsg(e))}</p>`;
+  }
+}
+window.setInterval(() => { if (!document.hidden) refreshNotificationCount(); }, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refreshNotificationCount(); });
 async function toggleFavorite(id) {
   if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول أولاً لحفظ الهواتف في مفضلتك.');
   const saved = FAVORITES.has(id);
@@ -439,7 +689,7 @@ async function open(id, opt = {}) {
       <div class="phone-hero-foot"><div><span class="hint">السعر التقريبي</span><strong class="phone-hero-price ltr">${money(p.price)}</strong><span class="hint">${p.priceAsOf ? 'بتاريخ ' + esc(p.priceAsOf) : 'غير موثّق'}</span></div><div class="phone-hero-votes">${approvalText(p)}</div></div>
       ${tierWm(p)}
     </section>
-    <div class="flex justify-end">${favoriteButton(p.id)}</div>
+    <div class="flex justify-end gap-2">${supporterActive() && AUTH_USER ? `<button class="btn btn-ghost btn-sm" data-price-watch-edit="${p.id}">مرصد السعر</button>` : ''}${favoriteButton(p.id)}</div>
     ${voteBox()}
     ${scoreOverview}
     <dl class="card px-4">
@@ -484,6 +734,7 @@ async function send(id) {
 /* اقتراح هاتف: إرسال JSON عبر Axios، ويبقى قيد المراجعة حتى يقبله الأدمن */
 const EXAMPLE = { brand: 'Brand', name: 'Phone Model X', year: 2026, price: 399, priceAsOf: '2026-12-15', chip: 'Chip Name', ram: 8, storage: 128, battery: 5000, charging: 45, weight: 190, updateYears: 5, screen: '6.7 بوصة · AMOLED · 120Hz', cameras: '50MP + 8MP عريضة', cpuScore: 60, cameraScore: 55, displayScore: 80, evidence: [{ field: 'price', label: 'اسم المصدر', url: 'https://example.com/page', asOf: '2026-12-15' }] };
 function suggest() {
+  if (!ALLOW_SUBMISSIONS) return toast('اقتراح الهواتف متوقف حالياً من إدارة الموقع.');
   sheet(head('اقترح هاتفاً') + `
   <div class="px-4 pb-10 space-y-3">
     <p class="hint">عدّل بيانات المثال وأرسلها. لا يقبل الأدمن الهاتف إلا إذا كانت له مصادر (evidence) وتواريخ ودرجات المعالج والكاميرا والشاشة (0 إلى 100).</p>
@@ -498,6 +749,65 @@ async function sendSug() {
   try { body = JSON.parse($('#sj').value); } catch { out.textContent = 'صيغة JSON غير صحيحة'; return; }
   try { const { data } = await api.post('/submissions', body); out.style.color = 'var(--ok)'; out.textContent = data.message; }
   catch (e) { out.textContent = errMsg(e); }
+}
+
+function feedbackSheet(type) {
+  if (!AUTH_USER || !AUTH_TOKEN) return accountSheet('login', 'سجّل الدخول أو أنشئ حساباً لإرسال مساهمة.');
+  const isIdea = type === 'idea';
+  const title = isIdea ? 'اقترح فكرة' : 'أبلغ عن مشكلة';
+  sheet(head(title) + `<form id="feedbackForm" data-type="${type}" class="px-4 pb-8 space-y-3">
+    <p class="hint">${isIdea ? 'شارك فكرة لتحسين الموقع أو تجربة الاستخدام.' : 'اشرح المشكلة والخطوات التي أدت إليها إن أمكن.'} ستصل مساهمتك إلى لوحة الإدارة لمراجعتها.</p>
+    <div><label class="lb" for="feedbackText">التفاصيل</label><textarea id="feedbackText" class="field" rows="6" minlength="10" maxlength="1000" required placeholder="${isIdea ? 'ما الفكرة التي تقترحها؟' : 'ما المشكلة التي واجهتها؟'}"></textarea></div>
+    <p id="feedbackError" class="hint" role="alert" style="color:var(--bad);white-space:pre-line"></p>
+    <button class="btn w-full" type="submit">إرسال للمراجعة</button>
+  </form>`);
+}
+
+function donationSheet() {
+  const icon = (body, size = 20) => `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${body}</svg>`;
+  sheet(head('ادعم هاتفك على مقاسك') + `<div class="px-4 pb-8 space-y-4">
+    <section class="p-5 space-y-3" style="border-radius:var(--r);background:linear-gradient(135deg,#0f766e,#4338ca);color:#fff">
+      <div class="flex items-center justify-between gap-3">
+        <span class="grid place-items-center rounded-full" style="width:44px;height:44px;background:rgba(255,255,255,.16)">${icon('<path d="M12 21s-8-4.4-8-11a4.5 4.5 0 0 1 8-2.8A4.5 4.5 0 0 1 20 10c0 6.6-8 11-8 11Z"/>', 24)}</span>
+        <span class="tag" style="color:#fff;background:rgba(255,255,255,.18)">دعم مستقل</span>
+      </div>
+      <h3 class="text-xl font-bold">كل مساهمة تساعدنا على التحسين</h3>
+      <p style="color:rgba(255,255,255,.86)">ساعدنا على مواصلة تحديث بيانات الهواتف وتطوير تجربة الاختيار.</p>
+    </section>
+    <section class="card p-4 space-y-4">
+      <div class="flex items-center gap-2">${icon('<circle cx="12" cy="12" r="9"/><path d="M15 8.5c-.6-.6-1.4-.9-2.5-.9-1.2 0-2 .6-2 1.6 0 2.5 4.5 1 4.5 3.8 0 1.1-.9 1.9-2.5 1.9-1.1 0-2.1-.4-2.8-1.1M12 5.5v13"/>')}<h3 class="h2">اختر مبلغ مساهمتك</h3></div>
+      <div class="grid gap-3 sm:grid-cols-3">
+        <article class="card p-3 text-center space-y-2" style="background:var(--surface)">
+          <span class="inline-flex justify-center" style="color:var(--acc)">${icon('<path d="M12 5v14m-7-7h14"/>')}</span>
+          <b class="text-2xl">$2</b><p class="hint">مساهمة رمزية</p>
+        </article>
+        <article class="card p-3 text-center space-y-2" style="background:var(--soft)">
+          <span class="inline-flex justify-center" style="color:var(--acc)">${icon('<path d="m12 3 1.9 5.8L20 11l-6.1 2.2L12 19l-1.9-5.8L4 11l6.1-2.2L12 3Z"/>')}</span>
+          <b class="text-2xl">$5</b><p class="hint">دعم إضافي</p>
+        </article>
+        <article class="card p-3 text-center space-y-2" style="background:var(--ok-bg);border:2px solid var(--ok)">
+          <span class="inline-flex justify-center" style="color:var(--ok)">${icon('<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>')}</span>
+          <b class="text-2xl">$10+</b><p class="hint">يفتح مزايا الداعم لسنة</p>
+        </article>
+      </div>
+      <p class="hint leading-6">اختر المبلغ نفسه عند الدفع في Ko-fi؛ لا يمرر الموقع المبلغ تلقائيًا. تبرعا $2 و$5 مرحّب بهما، لكن المزايا تبدأ من تبرع لمرة واحدة بقيمة $10.</p>
+      <a class="btn w-full flex items-center justify-center gap-2" href="https://ko-fi.com/phonefinder" target="_blank" rel="noopener noreferrer" style="background:#ff5e5b;border-color:#ff5e5b;color:#fff">
+        ${icon('<path d="M3 8h14v8a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4z"/><path d="M17 10h2a2 2 0 0 1 0 4h-2"/>')}
+        تبرع عبر Ko-fi
+      </a>
+      <p class="hint text-center">PayPal غير متاح حاليًا لعدم توفر رابط الدفع.</p>
+    </section>
+    <section class="card p-4 space-y-3">
+      <div class="flex items-center gap-2">${icon('<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>')}<h3 class="h2">مزايا حساب الداعم</h3></div>
+      <p class="hint">بعد تحقق الأدمن، تستمر المزايا سنة كاملة:</p>
+      <div class="grid gap-2 sm:grid-cols-2">
+        <div class="card p-3 flex items-center gap-3">${icon('<path d="m12 3 2.2 4.5 5 .7-3.6 3.5.9 5-4.5-2.4-4.5 2.4.9-5-3.6-3.5 5-.7L12 3Z"/>')}<span>شارة داعم وتمييز الحساب</span></div>
+        <div class="card p-3 flex items-center gap-3">${icon('<rect x="3" y="4" width="8" height="16" rx="1"/><rect x="13" y="4" width="8" height="16" rx="1"/>')}<span>مقارنة حتى 5 هواتف بدلًا من 3</span></div>
+        <div class="card p-3 flex items-center gap-3">${icon('<path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-5 5"/>')}<span>مرصد السعر والتنبيه عند بلوغ سعر مستهدف حتى 5 هواتف</span></div>
+        <div class="card p-3 flex items-center gap-3">${icon('<path d="m12 3 1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8L12 3Z"/><path d="m19 15 .9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15Z"/>')}<span>أهلية الوصول المبكر للميزات الجديدة عند طرحها</span></div>
+      </div>
+    </section>
+  </div>`);
 }
 
 /* الأحداث */
@@ -519,6 +829,8 @@ document.addEventListener('click', async e => {
   }
   if ((x = g('[data-send]'))) return send(x.dataset.send);
   if (g('[data-sug]')) return sendSug();
+  if (g('[data-donate]')) return donationSheet();
+  if ((x = g('[data-feedback]'))) return feedbackSheet(x.dataset.feedback);
   if (g('[data-suggest]')) return suggest();
   if (g('[data-retry]')) return results();
   if ((x = g('[data-b]'))) { S.budget = +x.dataset.b; syncBudget(); chips(); return results(); }
@@ -564,7 +876,7 @@ function cmpBar() {
 function toggleCmp(id) {
   const i = CMP.indexOf(id);
   if (i >= 0) CMP.splice(i, 1);
-  else if (CMP.length >= 3) return toast('يمكن مقارنة 3 هواتف كحد أقصى');
+  else if (CMP.length >= (supporterActive() ? 5 : 3)) return toast(`يمكن مقارنة ${supporterActive() ? 5 : 3} هواتف كحد أقصى`);
   else CMP.push(id);
   document.querySelectorAll('[data-cmp]').forEach(b => b.setAttribute('aria-pressed', CMP.includes(b.dataset.cmp)));
   cmpBar();
@@ -591,14 +903,48 @@ function openCmp() {
 }
 
 /* الوضع الداكن والأحداث الجديدة */
-function themeLabel() { const b = document.querySelector('[data-theme-toggle]'); if (b) b.textContent = document.documentElement.dataset.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن'; }
+function themeLabel() {
+  const label = document.documentElement.dataset.theme === 'dark' ? 'الوضع الفاتح' : 'الوضع الداكن';
+  document.querySelectorAll('[data-theme-toggle]').forEach(b => {
+    const text = b.querySelector('[data-theme-label]');
+    if (text) text.textContent = label;
+    else b.textContent = label;
+    b.title = label;
+  });
+}
 document.addEventListener('click', e => {
   const g = s => e.target.closest(s); let x;
   if (g('[data-analytics-allow]')) setAnalyticsConsent(true);
   else if (g('[data-analytics-deny]')) setAnalyticsConsent(false);
   else if (g('[data-analytics-settings]')) showAnalyticsConsent(true);
   else if (g('[data-account]')) accountSheet();
+  else if (g('[data-notifications]')) showNotifications();
+  else if (g('[data-settings]')) accountSettingsPage();
   else if (g('[data-favorites-open]')) showFavorites();
+  else if (g('[data-price-watches]')) showPriceWatches();
+  else if ((x = g('[data-price-watch-edit]'))) showPriceWatches(x.dataset.priceWatchEdit);
+  else if ((x = g('[data-price-watch-remove]'))) {
+    api.delete(`/account/price-watches/${encodeURIComponent(x.dataset.priceWatchRemove)}`)
+      .then(() => { toast('تم إيقاف متابعة الهاتف'); showPriceWatches(); })
+      .catch(error => {
+        if (error.response && error.response.status === 401) {
+          clearAccount();
+          return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+        }
+        toast(errMsg(error));
+      });
+  }
+  else if ((x = g('[data-notification-read]'))) {
+    api.patch(`/account/notifications/${encodeURIComponent(x.dataset.notificationRead)}/read`)
+      .then(() => $('#notificationCenter') ? showNotifications() : accountSettingsPage())
+      .catch(error => {
+        if (error.response && error.response.status === 401) {
+          clearAccount();
+          return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+        }
+        toast(errMsg(error));
+      });
+  }
   else if ((x = g('[data-auth-mode]'))) accountSheet(x.dataset.authMode);
   else if (g('[data-logout]')) { clearAccount(); hideSheet(); results(); toast('تم تسجيل الخروج'); }
   else if ((x = g('[data-favorite]'))) toggleFavorite(x.dataset.favorite);
@@ -617,6 +963,112 @@ document.addEventListener('click', e => {
 });
 document.addEventListener('submit', async e => {
   const form = e.target;
+  if (form.matches('[data-price-watch-form], #priceWatchAddForm')) {
+    e.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    let phoneId, targetPrice;
+    if (form.id === 'priceWatchAddForm') {
+      phoneId = $('#priceWatchPhone').value;
+      targetPrice = Number($('#priceWatchTarget').value);
+    } else {
+      phoneId = form.dataset.phoneId;
+      targetPrice = Number(form.querySelector('input[type="number"]').value);
+    }
+    button.disabled = true;
+    try {
+      const { data } = await api.put(`/account/price-watches/${encodeURIComponent(phoneId)}`, { targetPrice });
+      toast(data.warning || (data.reached ? 'بلغ الهاتف سعرك المستهدف، وأُضيف إشعار إلى حسابك.' : 'تم حفظ السعر المستهدف.'));
+      await showPriceWatches();
+    } catch (requestError) {
+      if (requestError.response && requestError.response.status === 401) {
+        clearAccount();
+        return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+      }
+      toast(errMsg(requestError));
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    return;
+  }
+  if (form.matches('#feedbackForm')) {
+    e.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    const error = $('#feedbackError');
+    button.disabled = true;
+    error.textContent = '';
+    try {
+      const { data } = await api.post('/account/feedback', { type: form.dataset.type, text: $('#feedbackText').value.trim() });
+      hideSheet();
+      toast(data.message);
+    } catch (requestError) {
+      if (requestError.response && requestError.response.status === 401) {
+        clearAccount();
+        return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+      }
+      error.textContent = errMsg(requestError);
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    return;
+  }
+  if (form.matches('#notificationPreferencesForm')) {
+    e.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    button.disabled = true;
+    try {
+      await api.patch('/account/notifications/preferences', {
+        newPhones: $('#notifyNewPhones').checked,
+        priceDrops: $('#notifyPriceDrops').checked
+      });
+      toast('تم حفظ تفضيلات الإشعارات');
+      await accountSettingsPage();
+    } catch (requestError) {
+      if (requestError.response && requestError.response.status === 401) {
+        clearAccount();
+        return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+      }
+      toast(errMsg(requestError));
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    return;
+  }
+  if (form.matches('#accountSettingsForm')) {
+    e.preventDefault();
+    const button = form.querySelector('button[type="submit"]');
+    const error = $('#accountSettingsError');
+    error.textContent = '';
+    const newPassword = $('#settingsNewPassword').value;
+    if (newPassword !== $('#settingsConfirmPassword').value) {
+      error.textContent = 'كلمتا المرور الجديدتان غير متطابقتين.';
+      return;
+    }
+    button.disabled = true;
+    try {
+      const { data } = await api.patch('/account/settings', {
+        currentPassword: $('#settingsCurrentPassword').value,
+        username: $('#settingsUsername').value,
+        recoveryEmail: $('#settingsEmail').value,
+        ...(newPassword ? { newPassword } : {})
+      });
+      AUTH_TOKEN = data.token;
+      AUTH_USER = data.username;
+      let warning = '';
+      try { localStorage.setItem('pf_token', AUTH_TOKEN); }
+      catch (storageError) { warning = 'تم الحفظ، لكن لن تبقى جلسة الدخول بعد إغلاق الصفحة.'; }
+      await accountSettingsPage();
+      toast(warning || data.warning || (data.changed.length ? 'تم حفظ إعدادات الحساب' : 'لم تتغير الإعدادات'));
+    } catch (requestError) {
+      if (requestError.response && requestError.response.status === 401) {
+        clearAccount();
+        return accountSheet('login', 'انتهت الجلسة. سجّل الدخول مجدداً.');
+      }
+      error.textContent = errMsg(requestError);
+    } finally {
+      if (button.isConnected) button.disabled = false;
+    }
+    return;
+  }
   if (!form.matches('#accountForm')) return;
   e.preventDefault();
   const button = form.querySelector('button[type="submit"]');
@@ -792,6 +1244,19 @@ document.addEventListener('click', e => {
 const skeleton = () => '<div class="card skel" style="height:230px"></div>' + '<div class="card skel" style="height:72px"></div>'.repeat(3);
 (async function init() {
   chips(); profiles(); themeLabel(); showAnalyticsConsent(); $('#results').innerHTML = skeleton();
+  try {
+    const { data } = await api.get('/settings');
+    ALLOW_SUBMISSIONS = data.allowSubmissions;
+    const suggestButton = $('[data-suggest]');
+    suggestButton.disabled = !ALLOW_SUBMISSIONS;
+    const suggestLabel = suggestButton.querySelector('[data-suggest-label]');
+    if (suggestLabel) suggestLabel.textContent = ALLOW_SUBMISSIONS ? 'اقترح هاتفاً' : 'الاقتراحات متوقفة';
+    else suggestButton.textContent = ALLOW_SUBMISSIONS ? 'اقترح هاتفاً' : 'الاقتراحات متوقفة';
+    suggestButton.setAttribute('aria-label', ALLOW_SUBMISSIONS ? 'اقترح هاتفاً' : 'الاقتراحات متوقفة');
+    suggestButton.title = ALLOW_SUBMISSIONS ? '' : 'أوقف مدير الموقع استقبال الاقتراحات';
+  } catch (e) {
+    console.warn('تعذّر تحميل حالة اقتراح الهواتف؛ سيتحقق الخادم من السماح عند الإرسال.', e);
+  }
   try { TIER_LIST = (await api.get('/tiers')).data; TIERS = Object.fromEntries(TIER_LIST.map(t => [t.key, t.name])); }
   catch (e) { console.warn('تعذّر تحميل تعريفات فئات القيمة؛ استخدام التعريفات المضمنة.', e); }
   try { CRIT = (await api.get('/criteria')).data; } catch (e) { /* نستخدم القائمة الاحتياطية */ }

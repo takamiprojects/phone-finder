@@ -1,6 +1,6 @@
 const crypto = require('crypto');
 const router = require('express').Router();
-const { Phone, Review, SpecReport, Vote } = require('../models');
+const { Phone, Review, SpecReport, Vote, SiteSettings } = require('../models');
 const { submissionSchema, reviewSchema, specReportSchema, voteSchema, analyticsEventSchema } = require('../validation');
 const { ah, validate, checkId } = require('../util');
 const { submitLimiter, reviewLimiter, reportLimiter, voteLimiter } = require('../limits');
@@ -8,6 +8,11 @@ const { CRITERIA, CRITERIA_LIST, parsePriorities, recommend, describe, applyFilt
 const { increment, recordEvent } = require('../analytics');
 
 router.param('id', checkId);
+
+router.get('/settings', ah(async (req, res) => {
+  const settings = await SiteSettings.findOne({ key: 'global' }).select('allowSubmissions').lean();
+  res.json({ allowSubmissions: settings ? settings.allowSubmissions : true });
+}));
 
 // إحصاءات التأييد: النسبة تظهر بعد MIN_VOTES أصوات، والترتيب بالتقدير البايزي (trust)
 const withVotes = p => {
@@ -171,6 +176,8 @@ router.post('/phones/:id/reports', reportLimiter, validate(specReportSchema), ah
 }));
 
 router.post('/submissions', submitLimiter, validate(submissionSchema), ah(async (req, res) => {
+  const settings = await SiteSettings.findOne({ key: 'global' }).select('allowSubmissions').lean();
+  if (settings && !settings.allowSubmissions) return res.status(403).json({ error: 'اقتراح الهواتف متوقف حالياً من إدارة الموقع' });
   if (await Phone.countDocuments({ status: 'pending' }) >= 200) return res.status(503).json({ error: 'قائمة المراجعة ممتلئة حالياً، حاول لاحقاً' });
   const p = await Phone.create({ ...req.body, status: 'pending', source: 'submission' });
   res.status(201).json({ id: String(p._id), status: 'pending', message: 'تم استلام الهاتف وسيظهر بعد مراجعة الأدمن' });

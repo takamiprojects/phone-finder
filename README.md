@@ -117,7 +117,9 @@ TEST_ACCOUNT_FLOW=1 API_URL=http://localhost:4000 npm test                     #
 - **تصدير ونسخ احتياطي:** تنزيل CSV حسب الحالة، أو نسخة JSON تشمل الهواتف بكل حالاتها وسجل الإدارة. لا تشمل النسخة التعليقات أو بيانات حسابات المشرفين والزوار أو جلساتهم أو الأصوات الفردية.
 - **صلاحيات المشرفين:** دور "مالك" يدير المشرفين والجلسات والتصدير، ودور "محرر" يدير محتوى الهواتف والتعليقات. المشرفون الحاليون الذين لا يملكون دوراً محفوظاً يُعاملون كمالكين.
 - **الجلسات:** جلسات دخول قابلة للإنهاء من تبويب "الجلسات"، وتنتهي تلقائياً مع صلاحية رمز الدخول. بعد هذا التحديث يلزم تسجيل الدخول مجدداً.
-- **حسابات الزوار:** تسجيل ودخول باسم مستخدم وكلمة مرور (بلا بريد إلكتروني)، مع حفظ الهواتف المفضلة في قاعدة البيانات. لا توجد حالياً استعادة لكلمة المرور، والتصويت لا يزال مرتبطاً بالجهاز.
+- **إعدادات الموقع:** يستطيع المالك تشغيل أو إيقاف استقبال اقتراحات الهواتف من تبويب "إعدادات الموقع"، ويُطبّق الخادم الخيار أيضاً على طلبات الإرسال.
+- **حسابات الزوار:** تسجيل ودخول باسم مستخدم وكلمة مرور، مع حفظ الهواتف المفضلة. صفحة إعدادات الحساب تسمح بتغيير الاسم وكلمة المرور وحفظ بريد للاستعادة؛ لا تُرسل روابط الاستعادة حتى إعداد مزود بريد. يتيح جرس الإشعارات متابعة تنبيهات الأمان والهواتف الجديدة وانخفاض أسعار الهواتف المفضلة، مع تفضيلات اختيارية للنوعين الأخيرين.
+- **مرصد السعر للداعمين:** متابعة حتى 5 هواتف وتحديد سعر مستهدف لكل منها، مع مخطط لتغيّر الأسعار المسجّلة وإشعار داخل الحساب عند بلوغ الهدف. يبدأ السجل عند بدء رصد السعر، ولا يعرض بيانات تاريخية أقدم غير متوفرة.
 - **إحصاءات الاهتمام (اختيارية):** بعد موافقة الزائر، تجمع لوحة «اهتمامات الزوار» أعداد ظهور الهواتف في نتائج البحث ومشاهدات التفاصيل والتوصيات والأولويات وأوزانها ونطاقات الميزانية والفلاتر والمقارنات. لا يرسل نظام الإحصاءات نص البحث أو الميزانية الدقيقة ولا يخزّن عناوين الاتصال أو معلومات المتصفح أو معرّف الجهاز، وتُحذف بياناته بعد 365 يوماً.
 - **صفحتا "كيف نحسب؟" و"الخصوصية والإفصاح":** نصوص أولية راجعها قانونياً قبل النشر.
 
@@ -150,7 +152,9 @@ await axios.post('http://localhost:4000/api/admin/phones/import',
 
 عامة:
 - `POST /api/account/register` إنشاء حساب، و`POST /api/account/login` تسجيل الدخول `{username, password}` (اسم مستخدم من 3 إلى 24 حرفاً، وكلمة مرور 8 أحرف على الأقل).
-- مع `Authorization: Bearer <token>`: `GET /api/account/favorites`، و`PUT /api/account/favorites/:phoneId`، و`DELETE /api/account/favorites/:phoneId`.
+- `GET /api/settings` حالة استقبال اقتراحات الهواتف.
+- مع `Authorization: Bearer <token>`: `GET /api/account/favorites`، و`GET/PATCH /api/account/settings`، و`GET /api/account/notifications`، و`GET /api/account/notifications/unread-count`، و`PATCH /api/account/notifications/preferences`، و`PATCH /api/account/notifications/:id/read`، و`PUT/DELETE /api/account/favorites/:phoneId`.
+- للداعمين النشطين: `GET /api/account/price-watches`، و`PUT /api/account/price-watches/:phoneId` مع `{targetPrice}`، و`DELETE /api/account/price-watches/:phoneId`. السعر المستهدف بالدولار، من 50 إلى 5000.
 - `GET /api/criteria` معايير التوصية، و`GET /api/brands` الشركات المتاحة
 - `GET /api/recommend` التوصية (انظر أعلاه)
 - `GET /api/phones` و`GET /api/phones/:id` الهواتف المقبولة (مع المصادر والتعليقات)
@@ -167,7 +171,7 @@ await axios.post('http://localhost:4000/api/admin/phones/import',
 - `POST /api/admin/phones/import` استيراد جماعي
 - `GET /api/admin/reviews` و`GET /api/admin/audit` مع البحث والترقيم
 - `GET /api/admin/analytics?days=30` ملخص إحصاءات الاهتمام (من يوم إلى 365 يوماً)
-- للمالك فقط: `GET /api/admin/export/phones?format=csv|json&status=all|pending|approved|rejected`، `GET/POST/PATCH/DELETE /api/admin/admins`، و`GET/DELETE /api/admin/sessions`
+- للمالك فقط: `GET/PATCH /api/admin/settings`، `GET /api/admin/export/phones?format=csv|json&status=all|pending|approved|rejected`، `GET/POST/PATCH/DELETE /api/admin/admins`، و`GET/DELETE /api/admin/sessions`
 - `DELETE /api/admin/reviews/:id`، و`DELETE /api/admin/phones/:id/votes` لتصفير أصوات هاتف
 
 ## ملاحظات أمان للنشر
