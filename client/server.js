@@ -6,6 +6,7 @@ const fs = require('fs');
 const axios = require('axios');
 
 const PORT = process.env.PORT || 3000;
+const DIST_DIR = path.join(__dirname, 'dist');
 const API_URL = process.env.API_URL || 'http://localhost:4000';                    // عنوان السيرفر كما يراه المتصفح
 const API_INTERNAL = process.env.API_INTERNAL_URL || API_URL;                      // عنوانه من داخل الشبكة (للصفحات المولَّدة)
 const SITE_URL = (process.env.SITE_URL || `http://localhost:${PORT}`).replace(/\/$/, '');
@@ -20,7 +21,7 @@ function currencies() {
 const CURRENCIES = currencies();
 
 const esc = s => String(s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const template = fs.readFileSync(path.join(__dirname, 'public/index.html'), 'utf8');
+const template = fs.readFileSync(path.join(DIST_DIR, 'index.html'), 'utf8');
 const page = (meta, body = '', title) => {
   let html = template.replace('<!--SEO-->', meta).replace('<!--SEO_BODY-->', body);
   if (title) html = html.replace(/<title>.*?<\/title>/, `<title>${esc(title)}</title>`);
@@ -39,8 +40,8 @@ app.use(helmet({
     directives: {
       defaultSrc: ["'self'"],
       scriptSrc: ["'self'", 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
-      styleSrc: ["'self'", 'https://fonts.googleapis.com'], styleSrcAttr: ["'unsafe-inline'"],
-      fontSrc: ['https://fonts.gstatic.com'],
+      styleSrc: ["'self'", 'https://fonts.googleapis.com', 'https://cdnjs.cloudflare.com'], styleSrcAttr: ["'unsafe-inline'"],
+      fontSrc: ['https://fonts.gstatic.com', 'https://cdnjs.cloudflare.com'],
       connectSrc: ["'self'", API_URL, 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net', 'https://ep1.adtrafficquality.google'],
       imgSrc: ["'self'", 'data:', 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
       frameSrc: ["'self'", 'https://*.googlesyndication.com', 'https://*.google.com', 'https://*.doubleclick.net'],
@@ -82,5 +83,5 @@ app.get('/phone/:id', async (req, res) => {
   }
 });
 
-app.use(express.static(path.join(__dirname, 'public'), { index: false, extensions: ['html'] }));
+app.use(express.static(DIST_DIR, { index: false, extensions: ['html'] }));
 app.listen(PORT, () => console.log(`الواجهة على http://localhost:${PORT}`));

@@ -1,8 +1,10 @@
 const test = require('node:test');
 const assert = require('node:assert');
 const jwt = require('jsonwebtoken');
-const { accountSchema, accountSettingsSchema, notificationPreferencesSchema, priceWatchSchema, userFeedbackSchema } = require('../src/validation');
-const { requireAdmin, requireOwner, requireUser } = require('../src/auth');
+const { accountSchema } = require('../src/api/auth/validators/auth.validator');
+const { accountSettingsSchema, priceWatchSchema, userFeedbackSchema } = require('../src/api/users/validators/users.validator');
+const { notificationPreferencesSchema } = require('../src/api/notifications/validators/notifications.validator');
+const { requireAdmin, requireOwner, requireUser } = require('../src/middlewares/auth');
 
 test('الحساب: اسم مستخدم موحّد وكلمة مرور آمنة بلا بريد إلكتروني', () => {
   const valid = accountSchema.safeParse({ username: '  My_Phone7 ', password: 'a secure password' });

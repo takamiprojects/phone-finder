@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { analyticsEventSchema } = require('../src/validation');
+const { analyticsEventSchema } = require('../src/api/analytics/validators/analytics.validator');
 
 test('anonymous analytics accepts only bounded phone ids and recommendation priorities', () => {
   const phoneId = '0123456789abcdef01234567';

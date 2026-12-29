@@ -8,6 +8,7 @@
     "start": "node src/server.js",
     "dev": "node --watch src/server.js",
     "seed": "node scripts/seed.js",
+    "seed:demo-users": "node scripts/seedDemoUsers.js",
     "migrate:votes": "node scripts/migrateVotes.js",
     "import": "node scripts/import.js",
     "test": "node --test",

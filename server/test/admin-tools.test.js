@@ -1,6 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pagination, searchRegex, csvCell } = require('../src/admin-tools');
+const { pagination, searchRegex, csvCell } = require('../src/api/admin/services/admin-tools.service');
 
 test('pagination applies defaults and bounds page size', () => {
   assert.deepStrictEqual(pagination({}), { page: 1, pageSize: 20, skip: 0 });

@@ -713,8 +713,8 @@ async function open(id, opt = {}) {
     </section>
     <section class="card p-4 space-y-3">
       <h3 class="h2">اكتب تعليقاً (اختياري)</h3>
-      <p class="hint">التعليق منفصل عن التأييد، وتعليق واحد لكل جهاز على كل هاتف.</p>
-      <input id="rn" class="field" type="text" maxlength="30" placeholder="اسمك (اختياري)">
+      <p class="hint">التعليق منفصل عن التأييد، وتعليق واحد لكل حساب أو جهاز زائر على كل هاتف.</p>
+      ${AUTH_USER ? '<p class="hint">سيظهر تعليقك باسم حسابك.</p>' : '<input id="rn" class="field" type="text" maxlength="30" placeholder="اسمك (اختياري)">'}
       <input id="hp" type="text" name="website" tabindex="-1" autocomplete="off" aria-hidden="true" style="position:absolute;inset-inline-start:-9999px;width:1px;height:1px;opacity:0">
       <textarea id="rt" class="field" rows="3" maxlength="400" placeholder="كيف كانت تجربتك مع هذا الهاتف؟ (10 أحرف على الأقل)"></textarea>
       <p id="err" class="hint" style="color:var(--bad);white-space:pre-line"></p>
@@ -727,7 +727,7 @@ async function open(id, opt = {}) {
 
 async function send(id) {
   try {
-    await api.post(`/phones/${encodeURIComponent(id)}/reviews`, { name: $('#rn').value.trim(), text: $('#rt').value.trim(), website: $('#hp').value });
+    await api.post(`/phones/${encodeURIComponent(id)}/reviews`, { name: AUTH_USER || $('#rn').value.trim(), text: $('#rt').value.trim(), website: $('#hp').value });
     await open(id, { noPush: true });
   } catch (e) { $('#err').textContent = errMsg(e); }
 }
@@ -1228,7 +1228,7 @@ document.addEventListener('click', e => {
   else if (e.target.closest('[data-browse-reset]')) { S.q = ''; S.brands = []; S.os = ''; S.sort = 'newest'; S.min = { ram: 0, storage: 0, battery: 0, charge: 0 }; S.maxPrice = 0; syncControls(); results(); }
 });
 
-/* التأييد وعدم التأييد: صوت واحد لكل جهاز لكل هاتف، يمكن تغييره أو سحبه، وأسباب اختيارية عند عدم التأييد */
+/* التأييد وعدم التأييد: صوت واحد لكل حساب أو جهاز زائر لكل هاتف، ويمكن تغييره أو سحبه */
 const ARR_UP = '<svg class="arr" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 10h-6v8H9v-8H3z"/></svg>';
 const ARR_DOWN = '<svg class="arr" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 21L3 11h6V3h6v8h6z"/></svg>';
 const REASON_LABELS = { battery: 'بطارية ضعيفة', heat: 'حرارة عالية', camera: 'كاميرا مخيّبة', performance: 'أداء بطيء', screen: 'مشكلة في الشاشة', software: 'مشاكل في النظام', price: 'السعر مبالغ فيه', quality: 'جودة التصنيع' };

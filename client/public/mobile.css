@@ -50,6 +50,23 @@
   border-radius: 12px;
   color: var(--ink);
 }
+.mobile-version .mobile-tools .language-toggle {
+  min-height: 36px;
+  padding-inline: 8px;
+  font-size: 12px;
+}
+.mobile-version .mobile-tools .client-server-status {
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 12px;
+}
+.mobile-version .mobile-tools .client-server-status-label {
+  display: none;
+}
+.mobile-version .mobile-tools .ib>i {
+  font-size: 17px;
+}
 .mobile-version .mobile-tools [data-donate],
 .mobile-version .mobile-tools [data-settings],
 .mobile-version .mobile-tools [data-suggest] {
@@ -264,14 +281,8 @@
   background: var(--soft);
   font-weight: 700;
 }
-.mobile-bottom-icon {
-  width: 20px;
-  height: 20px;
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
+.mobile-bottom-nav button>i {
+  font-size: 18px;
 }
 .mobile-version .cmpbar {
   z-index: 31;
@@ -328,6 +339,10 @@
     gap: 3px;
   }
   .mobile-version .mobile-tools .ib {
+    width: 33px;
+    height: 33px;
+  }
+  .mobile-version .mobile-tools .client-server-status {
     width: 33px;
     height: 33px;
   }

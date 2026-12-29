@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert');
-const { recommend, parsePriorities, rawScore, applyFilters, valuePicks, segmentOf, upgradeReport, phoneAlternatives, searchPhones, trustScore } = require('../src/scoring');
-const { submissionSchema, reviewSchema, specReportSchema, voteSchema } = require('../src/validation');
+const { recommend, parsePriorities, rawScore, applyFilters, valuePicks, segmentOf, upgradeReport, phoneAlternatives, searchPhones, trustScore } = require('../src/api/phones/services/scoring.service');
+const { submissionSchema, reviewSchema, specReportSchema, voteSchema } = require('../src/api/phones/validators/phone.validator');
 const example = require('../seed/example-submission.json');
 const seed = require('../seed/phones.json');
 
@@ -151,7 +151,7 @@ test('الترقية: متطابق لا يستحق، وقفزة كبيرة تس�
 });
 
 test('بيانات قديمة: بلا تاريخ أو أقدم من 90 يوماً', () => {
-  const { isStale } = require('../src/routes/admin');
+  const { isStale } = require('../src/api/admin/services/admin.service');
   const d = n => new Date(Date.now() - n * 864e5).toISOString().slice(0, 10);
   assert.strictEqual(isStale({}), true);
   assert.strictEqual(isStale({ priceAsOf: d(120) }), true);

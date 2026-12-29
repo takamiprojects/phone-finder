@@ -4,7 +4,7 @@ const assert = require('node:assert');
 const crypto = require('crypto');
 const mongoose = require('mongoose');
 const { Favorite, Phone, PhonePriceHistory, PriceWatch, User, UserNotification } = require('../src/models');
-const { notifyPriceTarget } = require('../src/notifications');
+const { notifyPriceTarget } = require('../src/api/notifications/services/notifications.service');
 
 const API_URL = process.env.API_URL;
 const enabled = process.env.TEST_ACCOUNT_FLOW === '1' && Boolean(API_URL && process.env.MONGODB_URI);

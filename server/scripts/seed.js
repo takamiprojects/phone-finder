@@ -2,7 +2,7 @@ require('dotenv').config();
 const mongoose = require('mongoose');
 const { Phone } = require('../src/models');
 const phones = require('../seed/phones.json');
-const { submissionSchema } = require('../src/validation');
+const { submissionSchema } = require('../src/api/phones/validators/phone.validator');
 
 (async () => {
   await mongoose.connect(process.env.MONGODB_URI);
