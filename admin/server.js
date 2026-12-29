@@ -25,6 +25,7 @@ app.use(helmet({
 app.get('/config.js', (req, res) => res.type('js').send(`window.API_URL=${JSON.stringify(API_URL)};`));
 app.get('/vendor/axios.min.js', (req, res) =>
   res.sendFile(path.join(path.dirname(require.resolve('axios/package.json')), 'dist/axios.min.js')));
+app.use(express.static(path.join(__dirname, 'dist')));
 app.use(express.static(path.join(__dirname, 'public')));
 
 app.listen(PORT, () => console.log(`لوحة الأدمن على http://localhost:${PORT}`));

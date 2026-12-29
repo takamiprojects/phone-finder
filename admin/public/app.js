@@ -14,10 +14,10 @@ const errMsg = e => {
 };
 const fmtDate = d => new Date(d).toLocaleDateString('en-GB');
 
-const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reports', 'بلاغات المواصفات'], ['feedback', 'مساهمات الزوار'], ['reviews', 'التعليقات'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['supporters', 'حسابات الداعمين'], ['admins', 'المشرفون'], ['sessions', 'الجلسات'], ['settings', 'إعدادات الموقع']];
+const TABS = [['pending', 'قيد المراجعة'], ['approved', 'المقبولة'], ['rejected', 'المرفوضة'], ['reports', 'بلاغات المواصفات'], ['feedback', 'مساهمات الزوار'], ['reviews', 'التعليقات'], ['tools', 'أدوات مساعدة'], ['analytics', 'اهتمامات الزوار'], ['audit', 'السجل'], ['supporters', 'حسابات الداعمين'], ['admins', 'المشرفون'], ['sessions', 'الجلسات'], ['settings', 'إعدادات الموقع']];
 const NAV_GROUPS = [
   { label: 'إدارة المحتوى', tabs: ['pending', 'approved', 'rejected', 'reports', 'feedback', 'reviews'] },
-  { label: 'المتابعة والتحليل', tabs: ['analytics', 'audit'] },
+  { label: 'المتابعة والتحليل', tabs: ['tools', 'analytics', 'audit'] },
   { label: 'إدارة النظام', tabs: ['supporters', 'admins', 'sessions', 'settings'] }
 ];
 const NAV_ICONS = {
@@ -27,6 +27,7 @@ const NAV_ICONS = {
   reports: '<path d="M5 21V4m0 1h13l-2 4 2 4H5"/>',
   feedback: '<path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-4-.9L4 20l1-4a7 7 0 0 1-1-4.5A7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M12 8v4m0 3h.01"/>',
   reviews: '<path d="M20 11.5a7.5 7.5 0 0 1-8 7.5 8.5 8.5 0 0 1-4-.9L4 20l1-4a7 7 0 0 1-1-4.5A7.5 7.5 0 0 1 12 4a7.5 7.5 0 0 1 8 7.5Z"/><path d="M8 10h8m-8 4h5"/>',
+  tools: '<path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-3 3-3-3 3-3Z"/>',
   analytics: '<path d="M4 20V10m5 10V4m5 16v-7m5 7V7"/>',
   audit: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   supporters: '<path d="m12 3 2.7 5.5 6.1.9-4.4 4.3 1 6.1-5.4-2.9-5.4 2.9 1-6.1-4.4-4.3 6.1-.9L12 3Z"/>',
@@ -41,6 +42,7 @@ const TAB_DESCRIPTIONS = {
   reports: 'راجع بلاغات الزوار عن عدم دقة المواصفات.',
   feedback: 'تابع أفكار الزوار وبلاغاتهم وأدر ردودها.',
   reviews: 'راجع تعليقات المستخدمين على الهواتف.',
+  tools: 'استخرج أسماء الهواتف والقوائم وملفات العمل بسهولة.',
   analytics: 'استكشف بيانات الاهتمام المجمّعة بموافقة الزوار.',
   audit: 'تتبّع تغييرات المشرفين على محتوى الموقع.',
   supporters: 'تحقّق من التبرعات وأدر صلاحية حسابات الداعمين.',
@@ -71,6 +73,7 @@ function parseEvidence(txt) {
 let tab = 'pending', items = [], counts = {}, q = '', staleOnly = false, page = 1, pages = 1, pageSize = 20;
 let sort = 'newest', selected = new Set(), adminRole = sessionStorage.getItem('adminRole') || 'editor';
 let analyticsDays = 30, analyticsData = null;
+let toolsData = null;
 let siteSettings = { allowSubmissions: true };
 const STALE_DAYS = 90;
 const lastVerified = p => [p.priceAsOf, ...(p.evidence || []).map(e => e.asOf)].filter(Boolean).sort().pop();
@@ -131,9 +134,9 @@ function chrome() {
   $('#navTop').innerHTML = visible.map(tabButton).join('');
   $('#title').textContent = TABS.find(t => t[0] === tab)[1];
   $('#pageDescription').textContent = TAB_DESCRIPTIONS[tab] || 'إدارة لوحة التحكم ومتابعة حالة الموقع.';
-  $('#pageActions').classList.toggle('hidden', tab === 'settings');
+  $('#pageActions').classList.toggle('hidden', tab === 'settings' || tab === 'tools');
   $('#stats').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
-  $('#listToolbar').classList.toggle('hidden', tab === 'analytics' || tab === 'settings');
+  $('#listToolbar').classList.toggle('hidden', tab === 'analytics' || tab === 'settings' || tab === 'tools');
   $('#q').placeholder = tab === 'feedback' ? 'بحث باسم المستخدم أو نص المساهمة' : tab === 'supporters' ? 'بحث باسم المستخدم' : 'بحث بالاسم أو الشركة';
   document.querySelectorAll('.phone-export').forEach(el => el.classList.toggle('hidden', adminRole !== 'owner' || !['pending', 'approved', 'rejected'].includes(tab)));
   $('#phoneSort').classList.toggle('hidden', !['pending', 'approved', 'rejected'].includes(tab));
@@ -146,7 +149,9 @@ function chrome() {
 async function load() {
   $('#list').innerHTML = `<div class="card p-6 text-center mute">جارٍ التحميل...</div>`;
   try {
-    if (tab === 'settings') {
+    if (tab === 'tools') {
+      toolsData = (await api.get('/tools/phones')).data;
+    } else if (tab === 'settings') {
       siteSettings = (await api.get('/settings')).data;
     } else if (tab === 'analytics') {
       analyticsData = (await api.get('/analytics', { params: { days: analyticsDays } })).data;
@@ -197,6 +202,37 @@ function syncSettingsPreview() {
 
 function draw() {
   const box = $('#list');
+  if (tab === 'tools') {
+    const phones = toolsData.phones;
+    const names = toolsData.names;
+    const statusLabel = status => ({ approved: 'مقبول', pending: 'قيد المراجعة', rejected: 'مرفوض' }[status] || status);
+    box.innerHTML = `<div class="tools-page">
+      <section class="tools-summary">
+        <article class="card"><span class="hint">جميع الهواتف</span><b>${phones.length}</b></article>
+        <article class="card"><span class="hint">الشركات الفريدة</span><b>${toolsData.uniqueBrands.length}</b></article>
+        <article class="card"><span class="hint">أسماء مكررة محتملة</span><b>${toolsData.duplicateGroups.length}</b></article>
+      </section>
+      <section class="card tools-panel">
+        <div class="tools-panel-heading"><div><h2 class="h2">أسماء جميع الهواتف</h2><p class="hint">مصفوفة JavaScript جاهزة للنسخ، باسم الشركة ثم اسم الهاتف.</p></div><button class="btn btn-sm" data-tool-copy="names">نسخ المصفوفة</button></div>
+        <textarea id="phoneNamesArray" class="field tools-output" rows="8" readonly dir="ltr" aria-label="مصفوفة أسماء الهواتف">${esc(JSON.stringify(names, null, 2))}</textarea>
+      </section>
+      <section class="card tools-panel">
+        <div class="tools-panel-heading"><div><h2 class="h2">قوائم أخرى</h2><p class="hint">قوائم يمكن نسخها أو تنزيلها للاستخدام في أدوات خارجية.</p></div></div>
+        <div class="tools-action-grid">
+          <article class="tools-action"><b>أسماء الشركات</b><p class="hint">قائمة فريدة بالترتيب الأبجدي العربي.</p><button class="btn btn-ghost btn-sm" data-tool-copy="brands">نسخ مصفوفة الشركات</button></article>
+          <article class="tools-action"><b>قائمة CSV</b><p class="hint">كل الهواتف مع الحالة والسنة والسعر.</p><button class="btn btn-ghost btn-sm" data-tool-download="csv">تنزيل CSV</button></article>
+          <article class="tools-action"><b>نسخة JSON كاملة</b><p class="hint">بيانات الهواتف جاهزة للاستيراد أو المعالجة.</p><button class="btn btn-ghost btn-sm" data-tool-download="json">تنزيل JSON</button></article>
+        </div>
+      </section>
+      <section class="card tools-panel">
+        <div class="tools-panel-heading"><div><h2 class="h2">أسماء متكررة</h2><p class="hint">تظهر المجموعات التي تحمل اسم الشركة والهاتف نفسه أكثر من مرة.</p></div></div>
+        ${toolsData.duplicateGroups.length
+          ? `<div class="tools-duplicates">${toolsData.duplicateGroups.map(group => `<div><bdi>${esc(`${group[0].brand} ${group[0].name}`)}</bdi><span class="hint">${group.map(phone => `${statusLabel(phone.status)}${phone.year ? ` · ${phone.year}` : ''}`).join(' / ')}</span></div>`).join('')}</div>`
+          : '<p class="hint">لا توجد أسماء مكررة حالياً.</p>'}
+      </section>
+    </div>`;
+    return;
+  }
   if (tab === 'settings') {
     const enabled = siteSettings.allowSubmissions !== false;
     box.innerHTML = `<div class="settings-page">
@@ -499,6 +535,38 @@ async function exportPhones(format) {
   } catch (e) { toast(errMsg(e), false); }
 }
 
+function copyText(text, message) {
+  const fallback = () => {
+    const area = document.createElement('textarea');
+    area.value = text;
+    area.style.position = 'fixed';
+    area.style.opacity = '0';
+    document.body.append(area);
+    area.select();
+    document.execCommand('copy');
+    area.remove();
+  };
+  if (navigator.clipboard && navigator.clipboard.writeText) {
+    navigator.clipboard.writeText(text).then(() => toast(message)).catch(() => { fallback(); toast(message); });
+  } else {
+    fallback();
+    toast(message);
+  }
+}
+
+function downloadTools(format) {
+  const payload = format === 'json'
+    ? JSON.stringify(toolsData.phones, null, 2)
+    : ['brand,name,status,year,price', ...toolsData.phones.map(p => [p.brand, p.name, p.status, p.year, p.price].map(value => `"${String(value ?? '').replace(/"/g, '""')}"`).join(','))].join('\n');
+  const blob = new Blob([payload], { type: format === 'json' ? 'application/json;charset=utf-8' : 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob), link = document.createElement('a');
+  link.href = url;
+  link.download = `phone-finder-tools-${new Date().toISOString().slice(0, 10)}.${format}`;
+  document.body.append(link); link.click(); link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  toast(format === 'json' ? 'تم تنزيل JSON' : 'تم تنزيل CSV');
+}
+
 document.addEventListener('click', async e => {
   const g = s => e.target.closest(s); let x;
   if (g('[data-close]')) return close();
@@ -508,6 +576,13 @@ document.addEventListener('click', async e => {
   if (g('[data-phone-create]')) return addPhone();
   if ((x = g('[data-create-phone]'))) return createPhone(x.dataset.createPhone);
   if ((x = g('[data-export]'))) return exportPhones(x.dataset.export);
+  if ((x = g('[data-tool-copy]'))) {
+    const text = x.dataset.toolCopy === 'brands'
+      ? JSON.stringify(toolsData.uniqueBrands, null, 2)
+      : JSON.stringify(toolsData.names, null, 2);
+    return copyText(text, x.dataset.toolCopy === 'brands' ? 'تم نسخ مصفوفة الشركات' : 'تم نسخ مصفوفة أسماء الهواتف');
+  }
+  if ((x = g('[data-tool-download]'))) return downloadTools(x.dataset.toolDownload);
   if ((x = g('[data-page]'))) { page = Number(x.dataset.page); return load(); }
   if ((x = g('[data-bulk-action]'))) return bulkAction(x.dataset.bulkAction);
   if (g('[data-selection-clear]')) { selected.clear(); return draw(); }

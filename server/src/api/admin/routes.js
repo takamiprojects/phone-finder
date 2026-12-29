@@ -24,6 +24,29 @@ router.post('/login', loginLimiter, ah(adminController.login));
 
 router.use(requireAdmin);
 
+router.get('/tools/phones', ah(async (req, res) => {
+  const phones = await Phone.find({})
+    .select('_id brand name status year price')
+    .sort({ brand: 1, name: 1, year: 1 })
+    .lean();
+  const normalized = phones.map(phone => ({
+    id: String(phone._id),
+    brand: phone.brand,
+    name: phone.name,
+    status: phone.status,
+    year: phone.year,
+    price: phone.price
+  }));
+  const names = normalized.map(phone => `${phone.brand} ${phone.name}`);
+  const uniqueBrands = [...new Set(normalized.map(phone => phone.brand).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ar'));
+  const duplicateGroups = Object.values(normalized.reduce((groups, phone) => {
+    const key = `${phone.brand} ${phone.name}`.trim().toLocaleLowerCase('ar');
+    (groups[key] ||= []).push(phone);
+    return groups;
+  }, {})).filter(group => group.length > 1);
+  res.json({ phones: normalized, names, uniqueBrands, duplicateGroups });
+}));
+
 router.get('/settings', requireOwner, ah(async (req, res) => {
   const settings = await SiteSettings.findOne({ key: 'global' }).select('allowSubmissions').lean();
   res.json({ allowSubmissions: settings ? settings.allowSubmissions : true });

@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="robots" content="noindex">
+<title>لوحة الأدمن · هاتفك على مقاسك</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Arabic:wght@100..900&display=swap" rel="stylesheet">
+<link href="/styles.css" rel="stylesheet">
+</head>
+<body>
+<main id="login" class="hidden min-h-screen grid place-items-center p-4">
+  <form id="loginForm" class="card login-card p-6 w-full max-w-sm space-y-4">
+    <div><div class="brand-mark mb-3">ه</div><p class="eyebrow">هاتفك على مقاسك</p><h1 class="text-2xl font-bold">دخول الأدمن</h1><p class="hint">إدارة الهواتف والمراجعات من مكان واحد</p></div>
+    <div><label class="lb" for="u">اسم المستخدم</label><input id="u" class="field" type="text" autocomplete="username" required dir="ltr"></div>
+    <div><label class="lb" for="pw">كلمة السر</label><input id="pw" class="field" type="password" autocomplete="current-password" required dir="ltr"></div>
+    <p id="lerr" class="hint" style="color:var(--bad)"></p>
+    <button class="btn w-full" type="submit">دخول</button>
+  </form>
+</main>
+<div id="app" class="hidden shell">
+  <aside class="side hidden">
+    <div class="side-brand"><div class="brand-mark">ه</div><div><b>هاتفك على مقاسك</b><span>لوحة الإدارة</span></div></div>
+    <p class="side-label">مساحة العمل</p>
+    <nav id="navSide" class="nav-groups" aria-label="قائمة لوحة الإدارة"></nav>
+    <div class="side-footer">
+      <button class="btn side-action" data-import>＋ <span>استيراد هواتف</span></button>
+      <button class="btn side-action" data-logout>↪ <span>تسجيل الخروج</span></button>
+      <p>إدارة المحتوى · إصدار داخلي</p>
+    </div>
+  </aside>
+  <div class="min-w-0">
+    <header class="topbar min-[900px]:hidden">
+      <div class="mobile-brand flex items-center justify-between px-4 py-3">
+        <div class="flex items-center gap-2"><div class="brand-mark brand-mark-sm">ه</div><b>لوحة الإدارة</b></div>
+        <div class="flex gap-2"><button class="btn btn-ghost btn-sm" data-import>استيراد</button><button class="btn btn-ghost btn-sm" data-logout>خروج</button></div>
+      </div>
+      <nav id="navTop" class="nav-mobile flex gap-1 overflow-x-auto px-3 pb-2" aria-label="أقسام لوحة الإدارة"></nav>
+    </header>
+    <main class="admin-main p-4 md:p-8">
+      <div class="page-heading">
+        <div><p class="eyebrow">مركز إدارة المحتوى</p><h1 id="title" class="text-2xl font-bold"></h1><p id="pageDescription" class="hint">راجع بيانات الهواتف، تابع حالتها، وحافظ على دقة المحتوى.</p></div>
+        <div id="pageActions" class="page-actions">
+          <button class="btn btn-ghost desktop-import" data-import>استيراد JSON</button>
+          <button class="btn" data-phone-create>＋ إضافة هاتف</button>
+        </div>
+      </div>
+      <div id="stats" class="admin-stats"></div>
+      <div id="listToolbar" class="list-toolbar">
+        <div><b>السجلات</b><span class="hint">ابحث بالاسم أو الشركة لتصل بسرعة إلى الهاتف المطلوب.</span></div>
+        <div class="list-controls">
+          <input id="q" class="field" type="search" placeholder="بحث بالاسم أو الشركة">
+          <select id="phoneSort" class="field" aria-label="ترتيب الهواتف">
+            <option value="newest">الأحدث</option><option value="oldest">الأقدم</option><option value="name">الاسم</option><option value="priceAsc">الأقل سعراً</option><option value="priceDesc">الأعلى سعراً</option>
+          </select>
+          <button class="btn btn-ghost btn-sm phone-export" data-export="csv">تنزيل CSV</button>
+          <button class="btn btn-ghost btn-sm phone-export" data-export="json">نسخة JSON كاملة</button>
+        </div>
+      </div>
+      <section id="list" aria-live="polite"></section>
+    </main>
+  </div>
+</div>
+<div id="sheet" class="fixed inset-0 z-40 hidden" role="dialog" aria-modal="true" aria-label="مراجعة الهاتف">
+  <div class="absolute inset-0" style="background:rgba(11,18,32,.5)" data-close></div>
+  <div id="sb" class="drawer up"></div>
+</div>
+<div id="modal" class="fixed inset-0 z-50 hidden place-items-center p-4" style="background:rgba(11,18,32,.55)"></div>
+<div id="toasts" class="fixed z-50 flex flex-col gap-2" style="bottom:16px;inset-inline-start:16px;inset-inline-end:16px;align-items:center"></div>
+<div id="vue-admin-root" hidden aria-hidden="true"></div>
+
+<script src="/config.js"></script>
+<script src="/vendor/axios.min.js"></script>
+<script src="/app.js"></script>
+<script type="module" src="/src/main.js"></script>
+</body>
+</html>
